@@ -15,8 +15,9 @@ When code or issues name a concept, use the term as defined here.
 
 - **Submission view** — the `…_form` feature layer view. The **write target**; what Survey123 and
   this app create features in. Requires a geometry; not anonymously queryable.
-- **Catalog view** — the non-`_form` feature layer view. The **public read surface** consumed by the
-  Experience Builder app and the "Ask Sal" chat shell. Anonymously queryable.
+- **Catalog view** — a Query-only feature layer view. The **public read surface** consumed by the
+  Experience Builder app and the "Ask Sal" chat shell. Anonymously queryable. (On the v5 layer, this
+  role is played by the public source layer itself; v6 adds a real view. See ADR-0006.)
 
 ## Field-model vocabulary
 

@@ -1,85 +1,77 @@
 # Migration plan: catalog schema v6
 
-This plan moves the live GIS for Good catalog layer and its existing records to schema v6
-(`docs/schema/G4G v6.xlsx`). **Nothing here has been run against live data.** Every change below is
-for a catalog administrator to make, in the order given in [Deployment order](#deployment-order).
-
-Layer: `service_d9e8f948b8464845a273e610041bcd4e` (hosted feature layer), with two views:
-- `_form`: the submission view (write target for Survey123 and the app)
-- no suffix: the catalog view (public read surface for Experience Builder and Sal)
-
-Counts below come from a read-only query of the catalog view (120 records: 114 `active`, 6 `archived`).
+Schema v6 (`docs/schema/G4G v6.xlsx`) is published as a **fresh survey, which creates a new hosted
+feature layer** ([ADR-0006](adr/0006-fresh-v6-layer.md)). The v5 layer is not altered in place. Its 120
+records are copied into the new layer with the code mapping below, and the v5 layer is retired after
+every consumer has switched. **Nothing here has been run against live data**, except the Events
+table (section 3). Follow [Deployment order](#deployment-order).
 
 Related decisions: [ADR-0002](adr/0002-geometry-from-country-centroid.md) (location),
 [ADR-0004](adr/0004-generic-equals-blank.md) (generic = blank),
-[ADR-0005](adr/0005-events-table.md) (Events table).
+[ADR-0005](adr/0005-events-table.md) (Events table), [ADR-0006](adr/0006-fresh-v6-layer.md) (fresh layer).
 
-## 1. Layer field changes
+## 0. Current v5 items (source)
 
-Multi-selects stay comma-joined codes with no spaces. In views, a field added to the layer is not
-shown automatically: add each new field to the `_form` view (editable) and the catalog view (read-only)
-field lists, as listed in the "Catalog view" column.
+| Item | ID | URL (`…/rest/services/…`) | Sharing |
+|---|---|---|---|
+| GIS 4 Good (hosted **source layer**, used as the public catalog) | `521b72274c734fb696ff62ad17d361d6` | `service_d9e8f948b8464845a273e610041bcd4e/FeatureServer/0` | Everyone, plus "GIS4Good Resource Hub", "GIS for Good Shared" and "GIS For Good Resources". Capabilities Create, Query, Update |
+| GIS 4 Good_form (submission view) | `5d5b4203e58a451f91af85854da8893c` | `service_d9e8f948b8464845a273e610041bcd4e_form/FeatureServer/0` | Everyone, plus "GIS for Good Shared" and "GIS For Good Resources" |
 
-### Fields to add
+Owner: `ocottray_EsriAidDev`. Counts below come from read-only queries: 120 records (114 `active`,
+6 `archived`), and 118 thumbnail attachments (one per feature, keyword `thumbnail`).
 
-| Field | Type / length | Domain | Catalog view | Notes |
-|---|---|---|---|---|
-| `drp_YN` | string 255 | `yes_no` | yes | Required in v6 |
-| `glide_number` | string 20 | — | yes | DRP only. `XX-YYYY-NNNNNN-ISO` |
-| `event_hzrd_type` | string 50 | `hzrd_type` codes | yes | Denormalized copy of the Events row |
-| `event_name` | string 255 | — | yes | Denormalized |
-| `event_start_date` | date | — | yes | Denormalized |
-| `event_desc` | string 1000 | — | yes | Denormalized |
-| `resource_format` | string 500 | — | yes | Required multi-select |
-| `keywords` | string 500 | — | yes | Free text, `, `-separated. Hidden in Survey123 and filled by the app's extraction step |
-| `use_case_generic` | string 255 | `yes_no` | yes | Stored gate (ADR-0004) |
-| `use_case_broad` | string 500 | — | yes | |
-| `use_case_describe` | string 500 | — | yes | |
-| `use_case_monitor` | string 500 | — | yes | |
-| `use_case_assess` | string 1000 | — | yes | |
-| `use_case_plan` | string 500 | — | yes | |
-| `use_case_act` | string 500 | — | yes | |
-| `use_case_engage` | string 500 | — | yes | |
-| `mission_sector_generic` | string 255 | `yes_no` | yes | Stored gate, replaces `mission_sector_rlvnce` |
-| `drm_phase` | string 500 | — | yes | Replaces `drm_broad_type` and the four DRM subsets |
-| `priority` | string 255 | `featured`, `standard`, `general` | yes | Optional, blank by default |
+> The v5 "catalog view" is the source layer itself, not a view. That is why the contact fields can't be
+> removed with a view field list (section 1).
 
-The sector subsets, hub visibility fields, `thumbnailURL`, `hzrd_type`, `sdg`,
-`sptl_analytics_broad_type`, `info_mgmnt_phase` and `capabilities` already exist.
+## 1. Urgent, now: hide contacts on the v5 layer
 
-### Fields to lengthen
+`contact_name` and `contact_email` can be queried anonymously on the v5 source layer. Don't wait for
+cut-over. Pick one option:
 
-v6 allows longer values than these live fields hold. Writes longer than the live length fail at the
-service, so widen these fields before deploying the v6 app or form.
+- **A (fastest):** export the layer to a private file geodatabase as a backup, then calculate both fields
+  to null on the v5 layer. The copy (section 5) doesn't need them, because v6 has no contact fields.
+- **B:** create a Query-only public view on the v5 layer without the contact fields. Point
+  Experience Builder and Sal at it, then unshare the source layer from Everyone.
 
-| Field | Live | v6 |
+A is one edit and needs no consumer changes. Either way, keep the backup private.
+
+## 2. New layer (published from the v6 XLSForm)
+
+Publish `docs/schema/G4G v6.xlsx` as a **new** survey in Survey123 Connect. Its `form_title` is still
+"GIS 4 Good Oli" (from v5): rename it, for example to "GIS for Good Catalog v6", so the new items
+are easy to tell apart. Survey123 creates the hosted layer from the form. Every text field length is
+set in the form (`bind::esri:fieldLength`), so no field changes are needed after publishing:
+
+| Field | Length | v5 length (longest value today) |
 |---|---|---|
-| `data_type` | 255 | 1000 |
-| `mission_sector_humanitarian` | 255 | 1000 |
-| `mission_sector_society` | 255 | 1000 |
-| `mission_sector_environment` | 255 | 500 |
-| `mission_sector_health` | 255 | 500 |
-| `mission_sector_int_dev` | 255 | 500 |
+| `resource_url` | 2000 | 255 (120) |
+| `short_desc_2000` | 2000 | 2000 (777) |
+| `thumbnailURL` | 2000 | 2000 (empty) |
+| `data_type` | 1000 | 255 (135) |
+| `mission_sector_humanitarian`, `mission_sector_society` | 1000 | 255 (164, 238) |
+| `mission_sector_environment`, `mission_sector_health`, `mission_sector_int_dev` | 500 | 255 (82, 30, 44) |
+| `hzrd_type` | 3000 | 3000 (292) |
+| `sdg`, `sptl_analytics_broad_type`, `mission_sector_broad_type` | 2000 | 2000 |
+| `use_case_assess` | 1000 | new |
+| `use_case_broad` and the other `use_case_*`, `resource_format`, `keywords`, `drm_phase` | 500 | new |
+| `event_desc` | 1000 | new (matches the Events table) |
+| `event_name`, `resource_name`, `organization`, `region_country` | 255 | 255 |
+| `glide_number` | 20 | new |
+| `legacy_creator` | 128 | new |
 
-ArcGIS Online can't increase the length of an existing field in the item UI
-([Esri KB 000030606](https://support.esri.com/en-us/knowledge-base/how-to-increase-the-character-length-of-a-text-field-in-000030606)).
-Field names are referenced by Survey123, the app, Experience Builder and Sal, so keep the same name:
+Every multi-select length holds the longest possible value (every code selected). The app validates
+the same lengths (`FIELD_LENGTHS`, generated from the form).
 
-1. Add `<field>_tmp` at the new length and calculate it from `<field>`.
-2. Remove `<field>` from both views, then delete it from the layer.
-3. Add `<field>` again at the new length, calculate it from `<field>_tmp`, and add it back to both views.
-4. Delete `<field>_tmp`.
+The form adds three hidden **provenance** fields, blank for new submissions: `legacy_objectid`
+(integer), `legacy_created` (date) and `legacy_creator` (string 128). See section 5.
 
-Do this on a copy of the layer first. Alternatively, ask whether v6 should keep these at 255
-(see [Open questions](#open-questions)).
-
-### Fields to drop
-
-Remove each field from both views first, then delete it from the layer after the backfill has read it.
+v5 fields that are **not** in the new layer:
 
 | Field | Reason |
 |---|---|
-| `contact_name`, `contact_email` | Removed for security. Remove them from the catalog view **first**, as soon as possible: the view is anonymously queryable |
+| `contact_name`, `contact_email` | Removed for security |
+| `short_desc` | Legacy 255-character description. All 120 records also have `short_desc_2000` |
+| `existing_url`, `duplicate_warn` | Empty in all 120 records |
 | `service_type` | Removed; `data_type` is no longer gated by resource type |
 | `sdg_rlvnce`, `sptl_analytics_rlvnce` | No gate in v6: blank = none applies |
 | `dev_prgrm_rlvnce`, `dev_prgrm_cycle` | Replaced by the use-case group |
@@ -87,16 +79,32 @@ Remove each field from both views first, then delete it from the layer after the
 | `hum_sector_rlvnce`, `mission_sector_hum_input` | Merged into `mission_sector_humanitarian` |
 | `drm_broad_type`, `risk_type`, `preparedness_type`, `response_type`, `recovery_type` | Replaced by `drm_phase` and the use cases |
 
-Keep `hzrd_rlvnce` and `drm_rlvnce` (stored gates, ADR-0004), `status`, `existing_url`,
-`duplicate_warn` and the editor-tracking fields.
+Check after publishing, read-only:
+- Point geometry.
+- Attachments enabled (the `thumbnail` image question).
+- Editor tracking on.
+- `supportsApplyEditsWithGlobalIds: true`.
+- Field lengths as above.
+- `hzrd_rlvnce` / `drm_rlvnce` labels match the v6 `topic_relevance` list.
 
-### Domains
+Keep the source layer **private**. Consumers use the two views.
 
-- `hzrd_rlvnce`, `drm_rlvnce`: keep `none,all,select_own`. Update the coded-value labels to match the
-  v6 `topic_relevance` list: `all` = "Generic: cross-cutting and applicable to all of the below".
-- Hub visibility: keep `yes,no`. Blank is now allowed and is the default.
+## 2a. Views on the new layer
 
-## 2. Events table
+| View | Capabilities | Fields | Sharing |
+|---|---|---|---|
+| `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields except `legacy_*` | Same as the v5 `_form`: Everyone, plus "GIS for Good Shared" and "GIS For Good Resources" |
+| Catalog (public) | **Query only** | All v6 fields and attachments. Leave out `legacy_objectid`, `legacy_creator`, `Creator` and `Editor` (usernames); keep `legacy_created` for date sorting | Everyone, plus the groups Experience Builder and Sal use |
+
+- If Survey123 already created a `_form` view when you set the survey's sharing options, reuse it. Check
+  its capabilities match the table.
+- Otherwise, create it from the layer item ("Create view layer"). Set the survey's submission URL to the
+  view: XLSForm `settings` → `submission_url`, then republish.
+- The app's best-effort `thumbnailURL` patch is an update. On a Create-only view it is skipped, as it is
+  today on the v5 `_form` view. The attachment itself is the thumbnail ExB and Sal read.
+- Contact fields don't exist in v6, so they never reach either view.
+
+## 3. Events table
 
 A new hosted table, created by `scripts/events-table/create_events_table.py`
 (see `scripts/events-table/README.md`). There is one row per GLIDE number, with a unique index on
@@ -128,21 +136,25 @@ Remaining:
   Everyone; anonymous reads go through `G4G_Events_public`.
 - Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the `G4G_Events` table URL. The app writes to it.
 - The v6 XLSForm reads from `G4G_Events_public`, because the Survey123 form is shared with Everyone and
-  `pulldata("@layer")` only reads. Publish it once the layer fields exist.
+  `pulldata("@layer")` only reads.
+- The Events table is independent of the resource layer, so the switch to the new layer doesn't affect it.
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
 table. When a Survey123 contributor enters a new GLIDE number, the event fields are stored only on
 the resource record. Close the gap with either:
-- a Survey123 webhook (Power Automate or Make) that adds the Events row when `glide_number` isn't found; or
+- a Survey123 webhook (Power Automate or Make) on the **new** survey that adds the Events row when
+  `glide_number` isn't found; or
 - a periodic admin task: list resource `glide_number` values that aren't in Events and add them from the
   denormalized fields.
 
 The app always adds the Events row before writing the resource.
 
-## 3. Record backfill (old → new codes)
+## 4. Record mapping (old → new codes)
 
-Rules are applied per record. Where a rule says **review**, the backfill script proposes a value
-(rule-based or LLM-assisted) and writes it only after a person approves it.
+These rules are applied to each v5 record as it is copied into the new layer. Where a rule says
+**review**, the copy script proposes a value (rule-based or LLM-assisted) and uses it only after a
+person approves it. Fields not listed (name, URL, `short_desc_2000`, organization, publication date,
+`public_YN`, `status`, hub visibility, SDGs, spatial analytics, data type, `thumbnailURL`) copy unchanged.
 
 ### Capabilities
 
@@ -246,7 +258,7 @@ Then:
 | Field | Rule |
 |---|---|
 | `region_country` | `Relevant to several countries in North America` → `Relevant to several countries in Northern America` (1 record). All other live values exist in v6 |
-| geometry | Recalculate for region values (6 records, all at 0,0): Africa → (17.49, 7.45), Northern America → (-100, 48.37), and so on (`docs/schema/media/region_country_centroids.csv`). Global stays at 0,0 |
+| geometry | Country records keep their v5 point. Region records (6, all at 0,0) get the region centroid: Africa → (17.49, 7.45), Northern America → (-100, 48.37), and so on (`docs/schema/media/region_country_centroids.csv`). Global stays at 0,0 |
 | `sdg_rlvnce = all`, `sptl_analytics_rlvnce = all` | No gate in v6. Keep the values (every code, as written by v5), or **review** to blank them. Blank = none applies |
 | `drp_YN` | `no`. **Review** records with `drpHub_visibility = yes` or `hzrd_rlvnce = select_own` for a GLIDE number |
 | `resource_format` | LLM pass (required, new) |
@@ -254,24 +266,61 @@ Then:
 | `priority`, hub visibility | Leave as is (blank by default) |
 | `publication_yr` | Already a date. No change |
 
-## 4. Backfill script outline (not written, not run)
+## 5. Copy script outline (not written, not run)
 
-The script follows the pattern of `create_events_table.py`: ArcGIS API for Python, interactive sign-in,
-`--dry-run` by default.
+The script follows the pattern of `scripts/events-table/create_events_table.py`: ArcGIS API for Python,
+`--pro` or interactive sign-in, `--dry-run` by default. It reads from the v5 layer and writes only to
+the new **source layer**, not to the views.
 
-1. Read every record from the layer (the admin owner's view, not the anonymous view), including the
-   fields being dropped. Save a JSON backup.
-2. Apply the deterministic rules in section 3. Write a CSV of proposed values with one column per field and
-   a `review` flag.
-3. Optional LLM pass for review rows and the new required fields (`resource_format`, `keywords`, use
-   cases, health and conservation sub-sectors): send the resource name, URL, description and the v6
-   choice definitions (reuse `SYSTEM_PROMPT` from `api/extract`). Write the suggestions into the CSV.
-4. A person reviews the CSV.
-5. `--apply`: `edit_features(updates=…)` in batches of 50 keyed by `objectid`, with per-feature result checks
-   and a read-back of a sample. Geometry is updated only for region rows.
-6. After a successful apply: drop the old fields (section 1).
+1. **Read and back up.** Sign in as the v5 owner or an admin, because the v5 `_form` view can't be
+   queried. Read every record from the v5 source layer, with geometry and `globalid`, `objectid`,
+   `CreationDate` and `Creator`. Download each attachment. Save a private JSON and attachment backup.
+   Leave the contact fields out of the backup if option A in section 1 already exported them.
+2. **Map.** Apply section 4 and write a CSV of proposed values: one row per record, one column per v6
+   field, plus a `review` flag.
+3. **LLM pass (optional).** Cover the review rows and the new required fields (`resource_format`,
+   `keywords`, use cases, health and conservation sub-sectors). Send the name, URL, description and the
+   v6 choice definitions (reuse `SYSTEM_PROMPT` from `api/extract`), and write the suggestions into the CSV.
+4. **Review.** A person reviews the CSV.
+5. **`--apply`.** Add the features to the new source layer:
+   - Call `edit_features(adds=…, use_global_ids=True)` in batches of 50, so each record keeps its v5
+     GlobalID. Check that the layer reports `supportsApplyEditsWithGlobalIds: true`.
+   - Set the provenance fields: `legacy_objectid` = v5 `objectid`, `legacy_created` = v5 `CreationDate`,
+     `legacy_creator` = v5 `Creator`. Editor tracking stamps `CreationDate`, `Creator`, `EditDate` and
+     `Editor` with the copy time and user, and they can't be set while tracking is on.
+   - Check every add result, and keep a map from v5 object ID to new object ID.
+6. **Attachments.** For each copied record, add its v5 thumbnail to the new feature, with the same file
+   name and the keyword `thumbnail` (REST `addAttachment` `keywords`, as Survey123 sets it).
+   118 of the 120 records have one. `thumbnailURL` is empty on every v5 record, so nothing needs rewriting.
+7. **Verify, read-only.** Check:
+   - 120 features and 118 attachments.
+   - Every v5 GlobalID is present.
+   - Region geometry.
+   - Spot-check 10 records field by field against the CSV.
+8. **Rerun.** The new layer isn't live until cut-over. If anything is wrong, delete all its features
+   and rerun. Freeze v5 submissions (close the v5 survey) before the final run, so no record is missed.
 
-## 5. Experience Builder and Sal
+## 6. Switching references at cut-over
+
+Every reference to the v5 layer, views and survey must move to the new items. The new URLs and item IDs
+only exist after publishing; record them here.
+
+| Consumer | Setting | Old (v5) | New (v6) |
+|---|---|---|---|
+| This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL`; `gcapps.json` default; `frontend/.env.example` `VITE_LAYER_URL` | `…/service_d9e8f948b8464845a273e610041bcd4e_form/FeatureServer/0` | new `_form` view `/0` |
+| This app: Events | `ARCGIS_EVENTS_URL` | — | `G4G_Events/FeatureServer/0` (no change at cut-over) |
+| This app: catalog | — | The app doesn't read the catalog | — |
+| This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | — | Unchanged |
+| Survey123 | Survey item and share link (`survey123.arcgis.com/share/<form item id>`) | v5 survey | New survey; close the v5 survey |
+| Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v5 share link | New share link |
+| Experience Builder | Data source (Data panel → replace data source); every list, filter, query and search widget on it; popups | item `521b72274c734fb696ff62ad17d361d6` | new catalog view item |
+| Sal ("Ask Sal") | Catalog layer URL and item ID, field list, attachment URL base | `…/service_d9e8f948b8464845a273e610041bcd4e/FeatureServer/0` | new catalog view `/0` |
+| Web maps, dashboards and groups | Any map or dashboard that contains the v5 layer; the four groups it is shared with | items `521b…`, `5d5b…` | new view items |
+| Webhooks and automations | Any Survey123 webhook or Power Automate flow on the v5 survey (including the Events sync, section 3) | v5 survey | new survey |
+
+### Experience Builder and Sal changes
+
+Field names change as well as URLs, so after replacing the data source:
 
 - **Generic = blank (ADR-0004).** A value filter such as `hzrd_type LIKE '%flood%'` no longer matches
   generic resources. To include them, add the gate explicitly:
@@ -279,39 +328,65 @@ The script follows the pattern of `create_events_table.py`: ArcGIS API for Pytho
   - DRM: `drm_phase LIKE '%response%' OR drm_rlvnce = 'all'`
   - Use cases: `use_case_assess LIKE '%assess_damage%' OR use_case_generic = 'yes'`
   - Sectors: `mission_sector_humanitarian LIKE '%wash%' OR mission_sector_generic = 'yes'`
-  
+
   Sal can pull truly generic resources with the gate alone.
 - **Renamed or removed filters.** Rebuild filters on `drm_broad_type` and the risk, preparedness,
-  response and recovery subsets on `drm_phase` and the use-case fields. Remove filters on `dev_prgrm_cycle`,
-  `service_type`, `mission_sector_hum_input` and the `*_rlvnce` fields being dropped.
+  response and recovery subsets on `drm_phase` and the use-case fields. Remove filters on
+  `dev_prgrm_cycle`, `service_type`, `mission_sector_hum_input` and the dropped `*_rlvnce` fields.
   Replace `environment` with `conservation_environment` and `analytics_ai` with `analytics` / `ai`.
 - **New filters:** `resource_format`, the use-case group, `drm_phase`, `drp_YN`, `event_hzrd_type`,
   `glide_number`, `priority` (sort featured first).
 - **Code matching.** Because values are comma-joined, filter with `LIKE '%code%'` and beware codes that
-  contain other codes, e.g. `health` within `mental_health`.
-- **Contacts.** Remove `contact_name` / `contact_email` from popups, lists and Sal's field list.
-- **Region points.** Region records move from 0,0 to the region centroid, so they appear on maps in
-  their region.
-- **Labels.** Update the ExB and Sal display labels to the v6 choice labels, e.g. the `topic_relevance`
-  labels and the `sdg_13` label typo fix.
+  contain other codes, for example `health` within `mental_health`.
+- **Dates.** `CreationDate` is the copy date for all 120 copied records. For "recently added" sorting,
+  use `legacy_created` with a fallback to `CreationDate`, for example the Arcade
+  `DefaultValue($feature.legacy_created, $feature.CreationDate)` where the widget supports expressions.
+- **Object IDs.** They change. Use GlobalID, which is preserved, for any saved links or Sal citations.
+- **Contacts.** Not in v6. Remove `contact_name` / `contact_email` from popups, lists and Sal's field list.
+- **Region points.** Region records move from 0,0 to the region centroid.
+- **Labels.** Use the v6 choice labels, for example the `topic_relevance` labels and the fixed `sdg_13`
+  label.
+
+## 7. Retire the v5 layer
+
+After every consumer in section 6 has switched and has been checked:
+
+1. Close the v5 survey to new submissions (if not already closed for the final copy).
+2. Unshare the v5 `_form` view and the v5 source layer from Everyone and from all groups.
+3. Watch for broken consumers for an agreed period. A private, unshared layer can be reshared if
+   something was missed.
+4. Move the v5 survey, source layer and `_form` view to an archive folder, or delete them. Before
+   deleting, keep the private backup from section 5 (with contact fields only if you are allowed to retain them).
+
+Until step 2, the v5 source layer is public. That is why the contacts must be hidden now (section 1).
 
 ## Deployment order
 
-1. Remove `contact_name` and `contact_email` from the catalog view (urgent, independent).
-2. Events table: created (section 2). Share it with contributors and set `ARCGIS_EVENTS_URL`.
-3. Add the new fields and widen the short fields on the layer. Expose them on both views.
-4. Deploy the v6 app and publish the v6 Survey123 form (same layer).
-5. Run the backfill: dry run, review, apply.
-6. Update the Experience Builder and Sal filters.
-7. Drop the old fields from the views, then from the layer.
+1. **Now:** hide the contact fields on the v5 layer (section 1).
+2. Events table: created (section 3). Share it and set `ARCGIS_EVENTS_URL`.
+3. Publish the v6 XLSForm as a new survey. Check the new layer (section 2). Keep it private.
+4. Create the `_form` and catalog views (section 2a). Don't share the `_form` view or the survey yet.
+5. Copy the records: dry run, review, apply, verify (sections 4 and 5).
+6. Rebuild the Experience Builder and Sal filters against the new catalog view, in a copy or draft of
+   the app if possible.
+7. **Cut-over:**
+   - Close the v5 survey and rerun the copy for any records added since step 5.
+   - Share the new survey and the `_form` view.
+   - Set `ARCGIS_LAYER_URL` to the new `_form` view and deploy the v6 app.
+   - Switch Experience Builder, Sal and the survey links (section 6).
+8. Retire the v5 layer (section 7).
 
-Before step 4 the v6 app's writes fail, because the new fields don't exist yet.
+The v6 app writes v6 fields, so it must not point at the v5 `_form` view. Deploy it with the new
+`ARCGIS_LAYER_URL` at step 7, not before.
 
 ## Open questions
 
-- Widen the six short fields (section 1) or cap v6 at 255 characters?
+- Contacts on the v5 layer now: option A (null them after a private backup) or option B (new view,
+  then unshare)?
 - `analytics_ai` → `analytics,ai` for all 34 records, or LLM review of `ai`?
 - Old `sdg_rlvnce = all` / `sptl_analytics_rlvnce = all` (every code written): keep the values or blank them?
 - Mission sector records with no values (8, including 2 `none`): generic `yes`, or review?
 - The use-case and health/conservation mappings above are proposals to review with the catalog owner.
 - Survey123 new events: webhook or periodic admin sync?
+- Who owns the new survey and layer? The v5 items are owned by `ocottray_EsriAidDev`; the Events table
+  by `vdesrosier_esriaiddev`.

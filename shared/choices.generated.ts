@@ -316,6 +316,8 @@ export type ChoiceListName = keyof typeof CHOICE_LISTS;
 
 /** Text field lengths (bind::esri:fieldLength) from the survey sheet. */
 export const FIELD_LENGTHS: Record<string, number> = {
+  resource_name: 255,
+  resource_url: 2000,
   glide_number: 20,
   event_hzrd_type: 50,
   event_name: 255,
@@ -323,7 +325,9 @@ export const FIELD_LENGTHS: Record<string, number> = {
   short_desc_2000: 2000,
   resource_format: 500,
   keywords: 500,
-  thumbnailURL: 1000,
+  region_country: 255,
+  organization: 255,
+  thumbnailURL: 2000,
   data_type: 1000,
   use_case_broad: 500,
   use_case_describe: 500,
@@ -344,4 +348,5 @@ export const FIELD_LENGTHS: Record<string, number> = {
   info_mgmnt_phase: 255,
   sptl_analytics_broad_type: 2000,
   capabilities: 255,
+  legacy_creator: 128,
 };
