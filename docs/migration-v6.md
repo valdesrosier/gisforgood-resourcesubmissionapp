@@ -121,9 +121,14 @@ Capabilities: Create, Query, Update (no Delete).
   `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events_public/FeatureServer/0`
 
 Remaining:
-- Share `G4G_Events` with the contributors group, so contributors can look up and add events.
-- Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the `G4G_Events` table URL.
-- The v6 XLSForm already points at it. Publish it once the layer fields exist.
+- Share `G4G_Events` so submitters can look up and add events. There is no dedicated contributors
+  group. The `_form` view is shared with Everyone plus "GIS for Good Shared"
+  (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`).
+  Share the table with those two groups, or with the organization. Don't share the editable table with
+  Everyone; anonymous reads go through `G4G_Events_public`.
+- Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the `G4G_Events` table URL. The app writes to it.
+- The v6 XLSForm reads from `G4G_Events_public`, because the Survey123 form is shared with Everyone and
+  `pulldata("@layer")` only reads. Publish it once the layer fields exist.
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
 table. When a Survey123 contributor enters a new GLIDE number, the event fields are stored only on

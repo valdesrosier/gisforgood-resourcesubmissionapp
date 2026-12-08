@@ -76,4 +76,5 @@ After the first Deployment, enter browser/backend settings and write-only secret
 - Register the deployed app URL as the **OAuth redirect URI** on the OAuth app item.
 - Ensure the `_form` layer has **Create** for org users and is shared to the contributor group; keep
   public access **view-only**.
-- Share the Events table with the contributor group (Create, Query, Update).
+- Share the Events table (Create, Query, Update) the same way as the `_form` view: the
+  "GIS for Good Shared" and "GIS For Good Resources" groups, or the whole organization.
