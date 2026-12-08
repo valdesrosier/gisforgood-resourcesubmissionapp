@@ -5,7 +5,8 @@ Accepted (schema v6)
 
 ## Context
 Several tag groups let a contributor say a resource applies to "everything" in that group: use cases,
-mission sectors, hazard types and DRM phases. Up to v5, choosing the generic option made the form write
+mission sectors, hazard types and DRM phases. In the legacy form and the v5 draft, choosing the generic
+option made the form write
 **every code** into the values field (live data: all 10 `hzrd_rlvnce = all` records hold every hazard code).
 
 That merges two different meanings:
@@ -36,6 +37,6 @@ A generic resource stores **blank values plus a stored gate** that says it is ge
 - Specific value filters return only resources chosen for that value. To include generic resources, a
   consumer adds the gate explicitly (`… OR hzrd_rlvnce = 'all'`).
 - Sal can retrieve truly generic resources with the gate alone.
-- Existing records with every code written must be migrated (blank the values, keep `all`); see
-  `docs/migration-v6.md`.
+- When legacy records are retrofitted, records with every code written get blank values and keep `all`
+  (see `docs/migration-v6.md` section 5).
 - A missing gate and a blank value mean different things; validation requires the gate.

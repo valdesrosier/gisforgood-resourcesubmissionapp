@@ -12,7 +12,7 @@
   "settings": [
     {"name": "ARCGIS_CLIENT_ID", "description": "ArcGIS OAuth application client ID", "required": true},
     {"name": "ARCGIS_PORTAL_URL", "description": "ArcGIS organization portal URL", "required": true, "default": "https://esrifederal.maps.arcgis.com"},
-    {"name": "ARCGIS_LAYER_URL", "description": "Submission view URL (layer /0): the _form view on the v6 layer (docs/migration-v6.md section 6). Do not point the v6 app at the v5 _form view", "required": true},
+    {"name": "ARCGIS_LAYER_URL", "description": "Submission view URL (layer /0): the _form view on the v6 layer (docs/migration-v6.md section 4)", "required": true},
     {"name": "ARCGIS_EVENTS_URL", "description": "G4G Events hosted table URL (layer /0) for DRP GLIDE lookup and new events; DRP submissions are blocked while blank"},
     {"name": "OPENAI_MODEL", "description": "OpenAI model", "default": "gpt-4o-mini"},
     {"name": "AZURE_OPENAI_ENDPOINT", "description": "Native Azure endpoint, or compatible gateway base/full chat-completions URL"},

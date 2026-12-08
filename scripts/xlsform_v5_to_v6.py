@@ -193,7 +193,7 @@ def main() -> None:
             new.append(r)
         i += 1
 
-    # Fresh layer (ADR-0006): every text field gets an explicit length, so the first publish is right.
+    # Every text field gets an explicit length, so the first publish of the v6 layer is right (ADR-0006).
     # Multi-select lengths above already exceed the longest possible all-codes value.
     explicit_lengths = {"resource_name": 255, "resource_url": 2000, "organization": 255,
                         "region_country": 255, "thumbnailURL": 2000}
@@ -202,15 +202,6 @@ def main() -> None:
         if r[1] in explicit_lengths:
             r[i_len] = explicit_lengths[r[1]]
 
-    # Provenance of records copied from the v5 layer (docs/migration-v6.md). Blank for new submissions.
-    new += [
-        row(type="hidden", name="legacy_objectid", label="Legacy object ID",
-            esri_fieldType="esriFieldTypeInteger", esri_fieldAlias="Legacy object ID (v5)"),
-        row(type="hidden", name="legacy_created", label="Legacy created date",
-            esri_fieldType="esriFieldTypeDate", esri_fieldAlias="Originally submitted (v5)"),
-        row(type="hidden", name="legacy_creator", label="Legacy creator",
-            esri_fieldLength=128, esri_fieldAlias="Original submitter (v5)"),
-    ]
     # Sanity: groups balance and no dropped names leak back in.
     depth = 0
     for r in new:
@@ -275,6 +266,7 @@ def main() -> None:
     # ---- settings ----
     hdr = [c.value for c in settings[1]]
     settings.cell(row=2, column=hdr.index("version") + 1, value="v6")
+    settings.cell(row=2, column=hdr.index("form_title") + 1, value="GIS for Good Resource Submission")
 
     wb.save(DST)
     print(f"wrote {DST.relative_to(ROOT)}: {len(new)} survey rows, {len(out)} choices")

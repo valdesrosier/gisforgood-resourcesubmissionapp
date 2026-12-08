@@ -348,5 +348,4 @@ export const FIELD_LENGTHS: Record<string, number> = {
   info_mgmnt_phase: 255,
   sptl_analytics_broad_type: 2000,
   capabilities: 255,
-  legacy_creator: 128,
 };

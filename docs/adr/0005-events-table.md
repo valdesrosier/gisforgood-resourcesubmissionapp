@@ -4,7 +4,7 @@
 Accepted (schema v6)
 
 ## Context
-Disaster Response Program (DRP) resources belong to a specific disaster event. v5 proposed an internal
+Disaster Response Program (DRP) resources belong to a specific disaster event. The v5 draft proposed an internal
 `event_id` (`EVT-YYYY-NNNN`) typed by hand on each resource, which invites typos and needs a
 separate registry to mean anything.
 
