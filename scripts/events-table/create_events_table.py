@@ -9,7 +9,9 @@ Usage:
     python create_events_table.py --portal https://www.arcgis.com --username <you> \
         [--name G4G_Events] [--folder "GIS for Good"] [--group <group id>] [--public-view]
 
-Sign-in is interactive (password prompt) unless --profile names a stored arcgis profile.
+Sign-in: --pro uses the active ArcGIS Pro sign-in (run with Pro's Python), --client-id opens an
+OAuth browser sign-in (works for SSO accounts), --profile uses a stored arcgis profile, and
+--username prompts for a password.
 The script aborts if a service with the same name already exists; it never edits existing items.
 """
 from __future__ import annotations
@@ -107,6 +109,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--portal", default="https://www.arcgis.com")
     p.add_argument("--username")
     p.add_argument("--profile", help="stored arcgis profile name (instead of --username)")
+    p.add_argument("--pro", action="store_true",
+                   help="use the active ArcGIS Pro sign-in (run with ArcGIS Pro's Python)")
+    p.add_argument("--client-id", help="OAuth app client ID for interactive browser sign-in (SSO accounts)")
     p.add_argument("--name", default=DEFAULT_NAME, help=f"service name (default {DEFAULT_NAME})")
     p.add_argument("--folder", help="destination folder in the owner's content")
     p.add_argument("--group", help="group id to share the service with (the catalog contributors group)")
@@ -125,12 +130,16 @@ def main() -> None:
     from arcgis.features import FeatureLayerCollection
     from arcgis.gis import GIS
 
-    if args.profile:
+    if args.pro:
+        gis = GIS("pro")
+    elif args.profile:
         gis = GIS(profile=args.profile)
+    elif args.client_id:
+        gis = GIS(args.portal, client_id=args.client_id)
     elif args.username:
         gis = GIS(args.portal, args.username, getpass.getpass(f"Password for {args.username}: "))
     else:
-        sys.exit("Pass --username or --profile (or --dry-run).")
+        sys.exit("Pass --pro, --profile, --client-id or --username (or --dry-run).")
     print(f"Signed in to {gis.properties.portalHostname} as {gis.users.me.username}")
 
     if not gis.content.is_service_name_available(args.name, "featureService"):
@@ -177,6 +186,8 @@ def main() -> None:
     if args.public_view:
         view = flc.manager.create_view(name=f"{args.name}_public", capabilities="Query")
         view.sharing.sharing_level = "EVERYONE"
+        if args.folder:
+            view.move(args.folder)
         print(f"Public read-only view: {view.homepage}")
 
 

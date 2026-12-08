@@ -56,9 +56,8 @@ If the script warns about them, check that editor tracking is on in the item set
 
 1. Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard (or `VITE_EVENTS_URL` for local dev) to the printed
    table URL (`…/FeatureServer/0`). While it is blank, the app blocks DRP submissions.
-2. Replace the `EVENTS_URL` placeholder (`…/REPLACE_WITH_G4G_EVENTS/FeatureServer/0`) in the
-   `glide_lookup` calculation of `docs/schema/G4G v6.xlsx`. To regenerate the form, set it in
-   `scripts/xlsform_v5_to_v6.py` and rerun that script. Then republish the Survey123 form.
+2. Set `EVENTS_URL` in `scripts/xlsform_v5_to_v6.py`, rerun it to regenerate `docs/schema/G4G v6.xlsx`,
+   and republish the Survey123 form.
 3. Survey123 can read events with `pulldata("@layer")` but cannot add rows to a second table. New events
    entered in Survey123 must be copied to the Events table by an administrator or a webhook (see
    `docs/migration-v6.md`).

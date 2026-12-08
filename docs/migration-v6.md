@@ -112,11 +112,18 @@ A new hosted table, created by `scripts/events-table/create_events_table.py`
 | `country_iso3` | string 3 |
 | editor tracking | `CreationDate`, `Creator`, `EditDate`, `Editor` |
 
-Capabilities: Create, Query, Update (no Delete). Share it with the contributors group.
+Capabilities: Create, Query, Update (no Delete).
 
-After creating it:
-- Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the table URL.
-- Replace the `EVENTS_URL` placeholder in the XLSForm.
+**Created** (owner `vdesrosier_esriaiddev`, folder "GIS for Good Resource Hub"):
+- `G4G_Events` (private, item `48ccb35f6d224073ba025923a8965aff`):
+  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events/FeatureServer/0`
+- `G4G_Events_public` (Query-only view shared with everyone, item `21107c43bb8749a984d26452ddbda3a1`):
+  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events_public/FeatureServer/0`
+
+Remaining:
+- Share `G4G_Events` with the contributors group, so contributors can look up and add events.
+- Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the `G4G_Events` table URL.
+- The v6 XLSForm already points at it. Publish it once the layer fields exist.
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
 table. When a Survey123 contributor enters a new GLIDE number, the event fields are stored only on
@@ -286,7 +293,7 @@ The script follows the pattern of `create_events_table.py`: ArcGIS API for Pytho
 ## Deployment order
 
 1. Remove `contact_name` and `contact_email` from the catalog view (urgent, independent).
-2. Run the Events table script. Set `ARCGIS_EVENTS_URL` and the XLSForm `EVENTS_URL`.
+2. Events table: created (section 2). Share it with contributors and set `ARCGIS_EVENTS_URL`.
 3. Add the new fields and widen the short fields on the layer. Expose them on both views.
 4. Deploy the v6 app and publish the v6 Survey123 form (same layer).
 5. Run the backfill: dry run, review, apply.

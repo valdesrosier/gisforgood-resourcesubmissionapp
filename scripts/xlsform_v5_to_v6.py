@@ -18,7 +18,7 @@ DST = ROOT / "docs" / "schema" / "G4G v6.xlsx"
 COUNTRIES = ROOT / "scripts" / "data" / "world_countries_centroids.json"
 
 # Placeholder until scripts/events-table/create_events_table.py has been run; replace with the printed URL.
-EVENTS_URL = "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/REPLACE_WITH_G4G_EVENTS/FeatureServer/0"
+EVENTS_URL = "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events/FeatureServer/0"
 GLIDE_REGEX = "^[A-Z]{2}-[0-9]{4}-[0-9]{6}-[A-Z]{3}$"
 
 SURVEY_COLS = [
