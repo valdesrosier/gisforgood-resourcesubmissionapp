@@ -52,6 +52,7 @@ function sendBrowserConfiguration(response: ServerResponse): void {
     arcgisClientId: process.env.ARCGIS_CLIENT_ID || '',
     portalUrl: process.env.ARCGIS_PORTAL_URL || '',
     layerUrl: process.env.ARCGIS_LAYER_URL || '',
+    eventsUrl: process.env.ARCGIS_EVENTS_URL || '',
   })};`);
 }
 

@@ -1,115 +1,267 @@
-import type { ResourceDraft } from '@shared/draft';
 import {
-  RESOURCE_TYPE, SERVICE_TYPE, DATA_TYPE, YES_NO, MISSION_SECTOR_BROAD,
-  MISSION_SECTOR_HUMANITARIAN, DRM_BROAD, RISK_TYPE, PREPAREDNESS_TYPE, RESPONSE_TYPE,
-  RECOVERY_TYPE, HZRD_TYPE, SDG, INFO_MGMNT_PHASE, SPTL_ANALYTICS_BROAD, DEV_PRGRM_CYCLE,
-  CAPABILITIES, REGION_GLOBAL,
-  RESOURCE_TYPE_LABELS, YES_NO_LABELS, MISSION_SECTOR_BROAD_LABELS,
-  MISSION_SECTOR_HUMANITARIAN_LABELS, DRM_BROAD_LABELS, RISK_TYPE_LABELS, PREPAREDNESS_TYPE_LABELS,
-  RESPONSE_TYPE_LABELS, RECOVERY_TYPE_LABELS, HZRD_TYPE_LABELS, SDG_LABELS, INFO_MGMNT_PHASE_LABELS,
-  SPTL_ANALYTICS_BROAD_LABELS, DEV_PRGRM_CYCLE_LABELS, CAPABILITIES_LABELS,
+  FIELD_LENGTHS, MISSION_SECTOR_BROAD, MISSION_SECTOR_SUBSETS, USE_CASE_BROAD, USE_CASE_SUBSETS,
+  type Priority, type Relevance, type ResourceType, type YesNo,
 } from '@shared/codes';
-import { showsRegionCountry, showsDataType, showsMissionSubset, showsDrmSubset } from '@shared/conditionals';
-import { TextField, YearField, SelectField, MultiSelectField } from './fields';
+import {
+  isDrp, showsDrmPhase, showsHazardTypes, showsMissionBroad, showsMissionSubset, showsRegionCountry,
+  showsUseCaseBroad, showsUseCaseSubset,
+} from '@shared/conditionals';
+import { REGION_COUNTRY } from '@shared/countries';
+import { HUB_FIELDS, type ResourceDraft } from '@shared/draft';
+import { withEventHazard } from '@shared/events';
+import { normalizeGlide } from '@shared/glide';
+import type { DraftIssue } from '@shared/validate';
+import { DateField, MultiSelectField, SearchSelectField, SelectField, TextField } from './fields';
 
-/**
- * Pre-filled, fully editable review form. Every extracted value is editable; nothing is written
- * until the contributor confirms. Conditional groups follow shared/conditionals so the form and
- * the write path agree on what is relevant. Uses onChange/onClick only — no <form> tag.
- *
- * Representative fields are wired here; remaining single-taxonomy multi-selects (preparedness_type,
- * response_type, recovery_type) follow the identical MultiSelectField + conditional pattern.
- */
+/** State of the GLIDE lookup against the Events table (ADR-0005). */
+export type EventLookup =
+  | { status: 'idle' }
+  | { status: 'unconfigured' }
+  | { status: 'searching'; glide: string }
+  | { status: 'found'; glide: string }
+  | { status: 'new'; glide: string }
+  | { status: 'error'; glide: string; message: string };
+
+const REGION_NAMES = REGION_COUNTRY.map((r) => r.name);
+const len = (field: string): number | undefined => (FIELD_LENGTHS as Record<string, number>)[field];
+
+const HUB_LABELS: Record<(typeof HUB_FIELDS)[number], string> = {
+  npoHub_visibility: 'Appears on Nonprofit Hub',
+  humHub_visibility: 'Appears on Humanitarian Hub',
+  susdevHub_visibility: 'Appears on Sustainable Development Hub',
+  salamaHub_visibility: 'Appears on SALAMA',
+  drpHub_visibility: 'Appears on DRP Hub',
+};
+
+const SUBSET_LABELS: Record<string, string> = {
+  use_case_describe: 'Describe what is there: select use cases',
+  use_case_monitor: 'Detect and monitor change: select use cases',
+  use_case_assess: 'Assess and evaluate: select use cases',
+  use_case_plan: 'Plan and target interventions: select use cases',
+  use_case_act: 'Act and coordinate operations: select use cases',
+  use_case_engage: 'Communicate, engage and inform: select use cases',
+  mission_sector_environment: 'Select applicable conservation and environment sub-sectors',
+  mission_sector_health: 'Select applicable health sub-sectors',
+  mission_sector_humanitarian: 'Select applicable humanitarian and disaster management sub-sectors',
+  mission_sector_int_dev: 'Select applicable international development sub-sectors',
+  mission_sector_society: 'Select applicable society sub-sectors',
+};
+
 export function ReviewForm(props: {
   draft: ResourceDraft;
   onChange: (patch: Partial<ResourceDraft>) => void;
+  eventLookup: EventLookup;
+  issues: DraftIssue[];
+  showErrors: boolean;
   onSubmit: () => void;
   submitting: boolean;
 }) {
-  const { draft: d, onChange, onSubmit, submitting } = props;
-  const set = <K extends keyof ResourceDraft>(k: K, v: ResourceDraft[K]) => onChange({ [k]: v } as Partial<ResourceDraft>);
+  const { draft: d, onChange, eventLookup, issues, showErrors, onSubmit, submitting } = props;
+  const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
+    onChange({ [k]: v } as Partial<ResourceDraft>);
+  const err = (field: DraftIssue['field']) =>
+    showErrors ? issues.find((i) => i.field === field)?.message : undefined;
+  const drp = isDrp(d);
+  const eventLocked = eventLookup.status === 'found';
+  const showEventFields = eventLookup.status === 'found' || eventLookup.status === 'new';
 
   return (
     <div>
-      <h2>Review &amp; edit</h2>
-      <p className="sub">Every field below is editable. Nothing is published until you submit.</p>
+      <h2>Review the draft</h2>
+      <p className="sub">Every field was drafted from the page. Check and edit before submitting.</p>
 
       <section className="form-section">
-        <h3 className="section-title">Basics</h3>
-        <TextField label="Resource name" value={d.resource_name} onChange={(v) => set('resource_name', v)} required />
-        <TextField label="Resource URL" value={d.resource_url} onChange={(v) => set('resource_url', v)} required />
-        <TextField label="Short description (the challenge addressed, not the tools)" value={d.short_desc_2000}
-          onChange={(v) => set('short_desc_2000', v)} maxLength={2000} multiline required />
-        <TextField label="Organization" value={d.organization} onChange={(v) => set('organization', v)} required />
-        <TextField label="Contact name" value={d.contact_name} onChange={(v) => set('contact_name', v)} />
-        <TextField label="Contact email" value={d.contact_email} onChange={(v) => set('contact_email', v)} />
-        <YearField label="Year of publication" value={d.publication_yr} onChange={(v) => set('publication_yr', v)} />
-      </section>
+        <h3 className="section-title">Resource information</h3>
+        <SelectField label="Resource type" required options="resource_type" value={d.resource_type}
+          onChange={(v) => set('resource_type')(v as ResourceType | null)} error={err('resource_type')} />
+        <TextField label="Name of resource" required maxLength={len('resource_name')} value={d.resource_name}
+          onChange={set('resource_name')} error={err('resource_name')} />
+        <TextField label="URL of resource" required maxLength={len('resource_url')} value={d.resource_url}
+          onChange={set('resource_url')} error={err('resource_url')} />
+        <SelectField label="Is this resource part of the Disaster Response Program (DRP) resources?" required
+          options="yes_no" value={d.drp_YN} onChange={(v) => set('drp_YN')(v as YesNo | null)} error={err('drp_YN')}
+          hint="Yes if the resource was produced for, or is used by, the Disaster Response Program for a specific disaster event." />
 
-      <section className="form-section">
-        <h3 className="section-title">Type &amp; audience</h3>
-        <SelectField label="Resource type" value={d.resource_type} options={RESOURCE_TYPE}
-          onChange={(v) => set('resource_type', v as any)} required labels={RESOURCE_TYPE_LABELS} />
-        <SelectField label="Can this resource be shared publicly?" value={d.public_YN} options={YES_NO}
-          onChange={(v) => set('public_YN', v as any)} labels={YES_NO_LABELS} />
+        {drp && (
+          <div className="subpanel">
+            <h4 className="subpanel-title">Disaster event (DRP)</h4>
+            <TextField label="GLIDE number" required maxLength={len('glide_number')} value={d.glide_number}
+              placeholder="EQ-2023-000015-TUR"
+              onChange={(v) => set('glide_number')(v == null ? null : normalizeGlide(v))}
+              error={err('glide_number')}
+              hint="One GLIDE number per resource. Look it up at glidenumber.net." />
+            <EventStatus lookup={eventLookup} />
+            {showEventFields && (
+              <>
+                <SelectField label="Event hazard type" required options="hzrd_type" value={d.event_hzrd_type}
+                  readOnly={eventLocked} error={err('event_hzrd_type')}
+                  onChange={(v) => onChange(withEventHazard(d, v))}
+                  hint="Prefilled from the GLIDE number's two-letter hazard code." />
+                <TextField label="Event name" required maxLength={len('event_name')} value={d.event_name}
+                  readOnly={eventLocked} onChange={set('event_name')} error={err('event_name')}
+                  hint="Plain English: hazard, place, month and year, for example 'Earthquake, Herat province, October 2023'." />
+                <DateField label="Event start date" required value={d.event_start_date} readOnly={eventLocked}
+                  onChange={set('event_start_date')} error={err('event_start_date')}
+                  hint="Date of onset, or of the forecast trigger for anticipatory action." />
+                <TextField label="Event description" required multiline maxLength={len('event_desc')}
+                  value={d.event_desc} readOnly={eventLocked} onChange={set('event_desc')} error={err('event_desc')}
+                  hint="Two or three sentences: what happened, where, when, and the scale of impact." />
+              </>
+            )}
+          </div>
+        )}
 
+        <TextField label="Short description" required multiline maxLength={len('short_desc_2000')}
+          value={d.short_desc_2000} onChange={set('short_desc_2000')} error={err('short_desc_2000')}
+          hint="Focus on what challenge this solution addresses rather than the tools used." />
+        <MultiSelectField label="Format of resource" required options="resource_format" value={d.resource_format}
+          onChange={set('resource_format')} error={err('resource_format')} />
+        <TextField label="Keywords" multiline maxLength={len('keywords')} value={d.keywords}
+          onChange={set('keywords')} error={err('keywords')}
+          hint="Five to fifteen comma-separated search terms in everyday language: acronyms, synonyms, places, products." />
         {showsRegionCountry(d) && (
-          <TextField label={`Region / country of relevance (a country name, or "${REGION_GLOBAL}")`}
-            value={d.region_country} onChange={(v) => set('region_country', v)} />
+          <SearchSelectField label="Region or Country of Relevance" required listId="region-country"
+            options={REGION_NAMES} value={d.region_country} onChange={set('region_country')}
+            error={err('region_country')}
+            hint="Choose 'Global' or a region if the resource is not specific to a single country." />
         )}
+        <TextField label="Organization" required maxLength={len('organization')} value={d.organization}
+          onChange={set('organization')} error={err('organization')} />
+        <DateField label="Date of publication" required value={d.publication_yr} onChange={set('publication_yr')}
+          error={err('publication_yr')} hint="If only a year is known, use 1 January of that year." />
+        <SelectField label="Can this resource be shared publicly?" required options="yes_no" value={d.public_YN}
+          onChange={(v) => set('public_YN')(v as YesNo | null)} error={err('public_YN')} />
+      </section>
 
-        {/* op_service extras */}
-        {d.resource_type === 'op_service' && (
-          <SelectField label="Type of operational service" value={d.service_type} options={SERVICE_TYPE}
-            onChange={(v) => set('service_type', v as any)} />
+      <section className="form-section">
+        <h3 className="section-title">Data categories</h3>
+        <MultiSelectField label="Data or information categories" options="data_type" value={d.data_type}
+          onChange={set('data_type')} hint="Leave empty if it is not a data resource." />
+      </section>
+
+      <section className="form-section">
+        <h3 className="section-title">Use cases</h3>
+        <SelectField label="Is this resource use-case generic?" required options="generic_yn"
+          value={d.use_case_generic} onChange={(v) => set('use_case_generic')(v as YesNo | null)}
+          error={err('use_case_generic')} />
+        {showsUseCaseBroad(d) && (
+          <MultiSelectField label="Select applicable use-case clusters" required options="use_case_broad"
+            value={d.use_case_broad} onChange={set('use_case_broad')} error={err('use_case_broad')} />
         )}
-        {showsDataType(d) && (
-          <MultiSelectField label="Data / information categories" value={d.data_type} options={DATA_TYPE}
-            onChange={(v) => set('data_type', v)} />
+        {USE_CASE_BROAD.filter((c) => showsUseCaseSubset(d, c)).map((c) => {
+          const { field, list } = USE_CASE_SUBSETS[c];
+          return (
+            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]}
+              onChange={set(field)} error={err(field)} />
+          );
+        })}
+      </section>
+
+      <section className="form-section">
+        <h3 className="section-title">Sector or mission</h3>
+        <SelectField label="Is this resource sector generic?" required options="generic_yn"
+          value={d.mission_sector_generic} onChange={(v) => set('mission_sector_generic')(v as YesNo | null)}
+          error={err('mission_sector_generic')} />
+        {showsMissionBroad(d) && (
+          <MultiSelectField label="Select applicable sectors" required options="sector_broad_type"
+            value={d.mission_sector_broad_type} onChange={set('mission_sector_broad_type')}
+            error={err('mission_sector_broad_type')} />
+        )}
+        {MISSION_SECTOR_BROAD.filter((s) => showsMissionSubset(d, s)).map((s) => {
+          const { field, list } = MISSION_SECTOR_SUBSETS[s];
+          return (
+            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]}
+              onChange={set(field)} error={err(field)} />
+          );
+        })}
+      </section>
+
+      <section className="form-section">
+        <h3 className="section-title">Hazards and disaster risk management</h3>
+        <SelectField label="Relevance to hazard types" required options="topic_relevance" value={d.hzrd_rlvnce}
+          onChange={(v) => set('hzrd_rlvnce')(v as Relevance | null)} error={err('hzrd_rlvnce')} />
+        {showsHazardTypes(d) && (
+          <MultiSelectField label="Select applicable hazard type(s)" required options="hzrd_type" value={d.hzrd_type}
+            onChange={set('hzrd_type')} error={err('hzrd_type')}
+            hint={drp ? "Prefilled with the event's hazard; add any others the resource applies to." : undefined} />
+        )}
+        <SelectField label="Relevance to disaster risk management phases" required options="topic_relevance"
+          value={d.drm_rlvnce} onChange={(v) => set('drm_rlvnce')(v as Relevance | null)} error={err('drm_rlvnce')} />
+        {showsDrmPhase(d) && (
+          <MultiSelectField label="Select applicable DRM phases" required options="drm_phase" value={d.drm_phase}
+            onChange={set('drm_phase')} error={err('drm_phase')} />
         )}
       </section>
 
       <section className="form-section">
-        <h3 className="section-title">Mission &amp; disaster management</h3>
-        <MultiSelectField label="Mission / sectors of work" value={d.mission_sector_broad_type} options={MISSION_SECTOR_BROAD}
-          onChange={(v) => set('mission_sector_broad_type', v)} labels={MISSION_SECTOR_BROAD_LABELS} />
-        {showsMissionSubset(d, 'humanitarian') && (
-          <MultiSelectField label="Humanitarian & disaster-management sectors" value={d.mission_sector_humanitarian}
-            options={MISSION_SECTOR_HUMANITARIAN} onChange={(v) => set('mission_sector_humanitarian', v)} labels={MISSION_SECTOR_HUMANITARIAN_LABELS} />
-        )}
-
-        {/* DRM */}
-        <MultiSelectField label="DRM workflows" value={d.drm_broad_type} options={DRM_BROAD}
-          onChange={(v) => set('drm_broad_type', v)} labels={DRM_BROAD_LABELS} />
-        {showsDrmSubset(d, 'risk_mitigation') && (
-          <MultiSelectField label="Risk mitigation" value={d.risk_type} options={RISK_TYPE} onChange={(v) => set('risk_type', v)} labels={RISK_TYPE_LABELS} />
-        )}
-        {showsDrmSubset(d, 'preparedness') && (
-          <MultiSelectField label="Preparedness, AA, EW" value={d.preparedness_type} options={PREPAREDNESS_TYPE} onChange={(v) => set('preparedness_type', v)} labels={PREPAREDNESS_TYPE_LABELS} />
-        )}
-        {showsDrmSubset(d, 'response') && (
-          <MultiSelectField label="Response" value={d.response_type} options={RESPONSE_TYPE} onChange={(v) => set('response_type', v)} labels={RESPONSE_TYPE_LABELS} />
-        )}
-        {showsDrmSubset(d, 'recovery') && (
-          <MultiSelectField label="Recovery & resilience building" value={d.recovery_type} options={RECOVERY_TYPE} onChange={(v) => set('recovery_type', v)} labels={RECOVERY_TYPE_LABELS} />
-        )}
-        <MultiSelectField label="Hazard types" value={d.hzrd_type} options={HZRD_TYPE} onChange={(v) => set('hzrd_type', v)} labels={HZRD_TYPE_LABELS} />
+        <h3 className="section-title">SDGs, IM phases, analytics and capabilities</h3>
+        <MultiSelectField label="Sustainable Development Goals" options="sdgs" value={d.sdg} onChange={set('sdg')}
+          hint="Leave empty if none applies." />
+        <MultiSelectField label="Information Management phase" required options="info_mgmnt_phase"
+          value={d.info_mgmnt_phase} onChange={set('info_mgmnt_phase')} error={err('info_mgmnt_phase')} />
+        <MultiSelectField label="Spatial analytics workflows" options="sptl_analytics_broad_type"
+          value={d.sptl_analytics_broad_type} onChange={set('sptl_analytics_broad_type')}
+          hint="Leave empty if it is not about spatial analysis." />
+        <MultiSelectField label="This resource utilises or displays the following ArcGIS capabilities" required
+          options="arcgis_capabilities" value={d.capabilities} onChange={set('capabilities')}
+          error={err('capabilities')} />
       </section>
 
       <section className="form-section">
-        <h3 className="section-title">Frameworks &amp; capabilities</h3>
-        <MultiSelectField label="SDGs" value={d.sdg} options={SDG} onChange={(v) => set('sdg', v)} labels={SDG_LABELS} />
-        <MultiSelectField label="Information management phase" value={d.info_mgmnt_phase} options={INFO_MGMNT_PHASE} onChange={(v) => set('info_mgmnt_phase', v)} labels={INFO_MGMNT_PHASE_LABELS} />
-        <MultiSelectField label="Spatial analytics workflows" value={d.sptl_analytics_broad_type} options={SPTL_ANALYTICS_BROAD} onChange={(v) => set('sptl_analytics_broad_type', v)} labels={SPTL_ANALYTICS_BROAD_LABELS} />
-        <MultiSelectField label="Development program cycle" value={d.dev_prgrm_cycle} options={DEV_PRGRM_CYCLE} onChange={(v) => set('dev_prgrm_cycle', v)} labels={DEV_PRGRM_CYCLE_LABELS} />
-        <MultiSelectField label="ArcGIS capabilities" value={d.capabilities} options={CAPABILITIES} onChange={(v) => set('capabilities', v)} labels={CAPABILITIES_LABELS} />
+        <h3 className="section-title">Priority and hub visibility (optional)</h3>
+        <SelectField label="Priority" options="priority" value={d.priority}
+          onChange={(v) => set('priority')(v as Priority | null)}
+          hint="Leave blank unless the resource should be featured or de-emphasised." />
+        {HUB_FIELDS.map((f) => {
+          const forced = f === 'drpHub_visibility' && drp;
+          return (
+            <SelectField key={f} label={HUB_LABELS[f]} options="yes_no" value={forced ? 'yes' : d[f]}
+              readOnly={forced} onChange={(v) => set(f)(v as YesNo | null)}
+              hint={forced ? 'Set to Yes automatically for DRP resources.' : undefined} />
+          );
+        })}
       </section>
+
+      {showErrors && issues.length > 0 && (
+        <div className="alert alert--error" role="alert">
+          <span aria-hidden="true">⚠</span>
+          <div>
+            <strong>Fix these before submitting:</strong>
+            <ul className="issue-list">
+              {issues.map((i) => <li key={`${i.field}:${i.message}`}>{i.message}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
 
       <div className="actions">
-        <button type="button" className="btn btn--primary btn--lg" onClick={onSubmit} disabled={submitting}>
+        <button type="button" className="btn btn--primary btn--lg" onClick={onSubmit}
+          disabled={submitting || (showErrors && issues.length > 0)}>
           {submitting ? 'Submitting…' : 'Submit to catalog →'}
         </button>
       </div>
     </div>
   );
+}
+
+function EventStatus({ lookup }: { lookup: EventLookup }) {
+  switch (lookup.status) {
+    case 'unconfigured':
+      return (
+        <p className="field-error" role="alert">
+          The Events table is not configured yet, so DRP resources cannot be submitted. Ask an administrator to set
+          the Events table URL.
+        </p>
+      );
+    case 'searching':
+      return <p className="help">Looking up {lookup.glide}…</p>;
+    case 'found':
+      return <p className="help">{lookup.glide} is registered. Its event details are shown below and cannot be edited here.</p>;
+    case 'new':
+      return <p className="help">{lookup.glide} is not registered yet. Enter the event details; the event is created when you submit.</p>;
+    case 'error':
+      return <p className="field-error" role="alert">Could not look up {lookup.glide}: {lookup.message}</p>;
+    default:
+      return null;
+  }
 }

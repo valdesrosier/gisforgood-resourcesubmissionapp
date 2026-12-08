@@ -1,12 +1,24 @@
-import { RELEVANCE, type Relevance } from './codes';
-
 /**
- * Derive a relevance gate (`*_rlvnce`) from whether its subset has any selections.
- * D2: `select_own` when the subset is populated, else `none`. We never emit `all`.
- * (`hum_sector_rlvnce` is intentionally left null — it is unused in live data.)
+ * Generic = blank semantics (ADR-0004).
+ *
+ * A stored gate says whether a facet is generic; the values field is written only for specific
+ * resources. Truly generic resources therefore never match a filter on a specific value, but stay
+ * retrievable through the gate (e.g. hzrd_rlvnce = 'all', use_case_generic = 'yes').
+ *
+ * - yes/no gates (use_case_generic, mission_sector_generic): values only when the gate is 'no'.
+ * - three-state gates (hzrd_rlvnce, drm_rlvnce): values only when the gate is 'select_own';
+ *   'all' (generic) and 'none' (not relevant) both leave the values blank.
+ * - SDG, spatial analytics, data_type and IM phase have no gate: blank means none applies.
  */
-export function deriveGate(subset: readonly string[] | null | undefined): Relevance {
-  return subset && subset.length > 0 ? 'select_own' : 'none';
+import { encodeMulti } from './encode';
+import type { Relevance, YesNo } from './codes';
+
+/** Encoded values for a facet behind a yes/no "is it generic?" gate. */
+export function valuesUnlessGeneric(generic: YesNo | null | undefined, values: readonly string[] | null | undefined): string | null {
+  return generic === 'no' ? encodeMulti(values) : null;
 }
 
-export const RELEVANCE_CODES = RELEVANCE;
+/** Encoded values for a facet behind a none/all/select_own relevance gate. */
+export function valuesIfSelectOwn(gate: Relevance | null | undefined, values: readonly string[] | null | undefined): string | null {
+  return gate === 'select_own' ? encodeMulti(values) : null;
+}

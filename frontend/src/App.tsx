@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgisAuth';
 import { extractDraft, captureScreenshot } from './api/client';
-import { submitResource } from './arcgis/submit';
+import { eventsConfigured, findEvent } from './arcgis/events';
+import { submitResource, type SubmitResult } from './arcgis/submit';
+import { isDrp } from '@shared/conditionals';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
-import { ReviewForm } from './components/ReviewForm';
+import { patchForNewEvent, patchFromEvent } from '@shared/events';
+import { isValidGlide, normalizeGlide } from '@shared/glide';
+import { validateDraft, type DraftIssue } from '@shared/validate';
+import { ReviewForm, type EventLookup } from './components/ReviewForm';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
 type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done';
@@ -23,7 +28,53 @@ export default function App() {
   const [thumb, setThumb] = useState<{ blob: Blob; filename: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [newObjectId, setNewObjectId] = useState<number | null>(null);
+  const [result, setResult] = useState<SubmitResult | null>(null);
+  const [eventLookup, setEventLookup] = useState<EventLookup>({ status: 'idle' });
+  const [showErrors, setShowErrors] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const lastFoundGlide = useRef<string | null>(null);
+
+  const drp = isDrp(draft);
+  const glide = isValidGlide(draft.glide_number) ? normalizeGlide(draft.glide_number) : null;
+
+  // DRP: look the GLIDE number up in the Events table; found -> copy its fields, not found -> new event.
+  useEffect(() => {
+    if (!drp) { setEventLookup({ status: 'idle' }); return; }
+    if (!eventsConfigured()) { setEventLookup({ status: 'unconfigured' }); return; }
+    if (!glide) { setEventLookup({ status: 'idle' }); return; }
+    let cancelled = false;
+    setEventLookup({ status: 'searching', glide });
+    findEvent(glide)
+      .then((ev) => {
+        if (cancelled) return;
+        if (ev) {
+          lastFoundGlide.current = ev.glide_number;
+          setDraft((d) => ({ ...d, ...patchFromEvent(d, ev) }));
+          setEventLookup({ status: 'found', glide });
+        } else {
+          // Don't carry a previously found event's details over to a different, new event.
+          const clear = lastFoundGlide.current ? { event_name: null, event_start_date: null, event_desc: null } : {};
+          lastFoundGlide.current = null;
+          setDraft((d) => ({ ...d, ...clear, ...patchForNewEvent(d, glide) }));
+          setEventLookup({ status: 'new', glide });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setEventLookup({ status: 'error', glide, message: err instanceof Error ? err.message : 'lookup failed' });
+      });
+    return () => { cancelled = true; };
+  }, [drp, glide]);
+
+  const issues = useMemo<DraftIssue[]>(() => {
+    const list = validateDraft(draft, { hasThumbnail: thumb != null });
+    if (drp) {
+      const s = eventLookup.status;
+      if (s === 'unconfigured') list.unshift({ field: 'glide_number', message: 'The Events table is not configured, so DRP resources cannot be submitted yet.' });
+      else if (s === 'searching') list.unshift({ field: 'glide_number', message: 'Wait for the GLIDE number lookup to finish.' });
+      else if (s === 'error') list.unshift({ field: 'glide_number', message: `The GLIDE number lookup failed: ${eventLookup.message}` });
+    }
+    return list;
+  }, [draft, thumb, drp, eventLookup]);
 
   useEffect(() => {
     getCurrentUser()
@@ -53,6 +104,7 @@ export default function App() {
     try {
       const [d, shot] = await Promise.all([extractDraft(url), captureScreenshot(url)]);
       setDraft(d);
+      setShowErrors(false);
       if (shot.image) {
         const blob = base64ToBlob(shot.image, shot.contentType ?? 'image/png');
         setThumb({ blob, filename: 'thumbnail.png' });
@@ -75,14 +127,23 @@ export default function App() {
 
   async function handleSubmit() {
     setError(null);
-    setPhase('review');
+    setShowErrors(true);
+    if (issues.length > 0) return;
+    setSubmitting(true);
     try {
-      const result = await submitResource(draft, thumb);
-      setNewObjectId(result.objectId);
+      const r = await submitResource(draft, thumb, { newEvent: drp && eventLookup.status === 'new' });
+      setResult(r);
       setPhase('done');
     } catch (err: any) {
       setError(err?.message ?? 'Submission failed.');
+    } finally {
+      setSubmitting(false);
     }
+  }
+
+  function reset() {
+    setDraft(emptyDraft()); setUrl(''); setThumb(null); setPreviewUrl(null); setResult(null);
+    setShowErrors(false); setEventLookup({ status: 'idle' }); lastFoundGlide.current = null; setPhase('entry');
   }
 
   return (
@@ -179,11 +240,13 @@ export default function App() {
       {phase === 'review' && (
         <>
           <div className="panel">
-            <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload} />
+            <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload}
+              error={showErrors ? issues.find((i) => i.field === 'thumbnail')?.message : undefined} />
           </div>
           <div className="panel">
             <ReviewForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
-              onSubmit={handleSubmit} submitting={false} />
+              eventLookup={eventLookup} issues={issues} showErrors={showErrors}
+              onSubmit={handleSubmit} submitting={submitting} />
           </div>
         </>
       )}
@@ -193,12 +256,24 @@ export default function App() {
           <div className="done-badge" aria-hidden="true">✓</div>
           <h2>Submitted</h2>
           <p className="sub">
-            Your resource is now in the catalog — new feature object ID <span className="oid">{newObjectId}</span>.
+            Your resource is now in the catalog — new feature object ID <span className="oid">{result?.objectId}</span>.
           </p>
+          {result?.eventCreated && (
+            <p className="sub">Registered the new disaster event <span className="oid">{result.eventCreated}</span>.</p>
+          )}
+          {result?.eventReused && (
+            <p className="sub">
+              <span className="oid">{result.eventReused}</span> had just been registered by someone else; the resource
+              uses that event's details.
+            </p>
+          )}
+          {result && !result.screenshotAttached && (
+            <p className="sub">The thumbnail could not be attached. Ask a catalog administrator to add it.</p>
+          )}
           <button
             type="button"
             className="btn btn--primary btn--lg"
-            onClick={() => { setDraft(emptyDraft()); setUrl(''); setThumb(null); setPreviewUrl(null); setNewObjectId(null); setPhase('entry'); }}
+            onClick={reset}
           >
             Submit another
           </button>

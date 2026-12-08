@@ -1,0 +1,64 @@
+# Events table creation script
+
+`create_events_table.py` creates the **G4G Events** hosted table (see
+[ADR-0005](../../docs/adr/0005-events-table.md)): the registry of Disaster Response Program (DRP)
+events, one row per GLIDE number. A catalog administrator runs it once. It never edits existing items:
+it stops if a service with the same name already exists.
+
+## Prerequisites
+
+- An ArcGIS Online account allowed to create hosted feature layers in the GIS for Good org.
+- Python 3.10+ with `pip install arcgis openpyxl`.
+- Run it from a repository checkout. The `hzrd_type` coded-value domain is read from
+  `docs/schema/G4G v6.xlsx`.
+
+## Usage
+
+```bash
+# Preview the service and table definition (no sign-in, no changes)
+python scripts/events-table/create_events_table.py --dry-run
+
+# Create the table (prompts for the password)
+python scripts/events-table/create_events_table.py --username <you> \
+    --folder "GIS for Good" --group <contributors group id> [--public-view]
+
+# Or use a stored arcgis profile
+python scripts/events-table/create_events_table.py --profile g4g --group <group id>
+```
+
+| Option | Purpose |
+|---|---|
+| `--name` | Service name (default `G4G_Events`) |
+| `--folder` | Destination folder in your content |
+| `--group` | Shares the item with the contributors group, so the app and Survey123 can read and add events |
+| `--public-view` | Also creates a read-only `<name>_public` view shared with everyone (for Experience Builder) |
+
+## What it creates
+
+A feature service with one table, `Events`. It allows Create, Query and Update; Delete is not enabled,
+because resource records keep denormalized copies of the event fields. Editor tracking is on.
+
+| Field | Type | Notes |
+|---|---|---|
+| `glide_number` | string(20), required | **Unique index** `glide_number_uq`, e.g. `EQ-2023-000015-TUR` |
+| `hzrd_type` | string(50) | Coded-value domain = the v6 `hzrd_type` list |
+| `event_name` | string(255) | |
+| `event_start_date` | date | |
+| `event_desc` | string(1000) | |
+| `country_iso3` | string(3) | The ISO3 suffix of the GLIDE number |
+| `CreationDate`, `Creator`, `EditDate`, `Editor` | editor tracking | |
+
+The script reads the definition back and warns if a field or the unique index is missing. Explicitly
+listing the editor-tracking fields in `add_to_definition` has not been tested against ArcGIS Online.
+If the script warns about them, check that editor tracking is on in the item settings.
+
+## After running
+
+1. Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard (or `VITE_EVENTS_URL` for local dev) to the printed
+   table URL (`…/FeatureServer/0`). While it is blank, the app blocks DRP submissions.
+2. Replace the `EVENTS_URL` placeholder (`…/REPLACE_WITH_G4G_EVENTS/FeatureServer/0`) in the
+   `glide_lookup` calculation of `docs/schema/G4G v6.xlsx`. To regenerate the form, set it in
+   `scripts/xlsform_v5_to_v6.py` and rerun that script. Then republish the Survey123 form.
+3. Survey123 can read events with `pulldata("@layer")` but cannot add rows to a second table. New events
+   entered in Survey123 must be copied to the Events table by an administrator or a webhook (see
+   `docs/migration-v6.md`).

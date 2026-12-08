@@ -567,3 +567,49 @@ body::before {
   color: var(--text-faint);
   margin: 6px 0 0;
 }
+
+/* ---------- v6 additions ---------- */
+.field-error {
+  font-size: 12.5px;
+  color: var(--danger);
+  margin: 6px 0 0;
+}
+
+.input[aria-invalid="true"],
+.select[aria-invalid="true"],
+.textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.input[readonly],
+.textarea[readonly],
+.select:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.input--date {
+  max-width: 220px;
+  color-scheme: dark;
+}
+
+.subpanel {
+  margin: 4px 0 18px;
+  padding: 16px 18px 4px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--orange);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.subpanel-title {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--orange-bright);
+}
+
+.issue-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

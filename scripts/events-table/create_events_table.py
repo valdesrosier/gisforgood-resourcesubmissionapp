@@ -1,0 +1,184 @@
+"""Create the G4G Events hosted table (ADR-0005). Run by a catalog administrator; never run in CI.
+
+The table is the registry of Disaster Response Program (DRP) disaster events, keyed by GLIDE number.
+The submission app looks events up by GLIDE number and adds a row when a contributor registers a
+new event; Survey123 reads it with pulldata("@layer").
+
+Usage:
+    python create_events_table.py --dry-run                       # print the definition, no sign-in
+    python create_events_table.py --portal https://www.arcgis.com --username <you> \
+        [--name G4G_Events] [--folder "GIS for Good"] [--group <group id>] [--public-view]
+
+Sign-in is interactive (password prompt) unless --profile names a stored arcgis profile.
+The script aborts if a service with the same name already exists; it never edits existing items.
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+XLSFORM = REPO / "docs" / "schema" / "G4G v6.xlsx"
+
+DEFAULT_NAME = "G4G_Events"
+TABLE_NAME = "Events"
+
+
+def hazard_domain() -> dict:
+    """Coded-value domain for hzrd_type, read from the v6 XLSForm choices sheet."""
+    import openpyxl
+
+    ws = openpyxl.load_workbook(XLSFORM, read_only=True)["choices"]
+    rows = ws.iter_rows(values_only=True)
+    header = [str(h).strip() if h else "" for h in next(rows)]
+    ix = {h: i for i, h in enumerate(header)}
+    values = [
+        {"name": str(r[ix["label"]]).strip(), "code": str(r[ix["name"]]).strip()}
+        for r in rows
+        if r[ix["list_name"]] == "hzrd_type" and r[ix["name"]]
+    ]
+    if not values:
+        sys.exit(f"No hzrd_type choices found in {XLSFORM}")
+    return {"type": "codedValue", "name": "G4G_hzrd_type", "codedValues": values}
+
+
+def table_definition() -> dict:
+    def text(name, alias, length, nullable=True, domain=None):
+        return {"name": name, "type": "esriFieldTypeString", "alias": alias, "length": length,
+                "nullable": nullable, "editable": True, "domain": domain, "defaultValue": None}
+
+    def tracking(name, ftype, length):
+        return {"name": name, "type": ftype, "alias": name, "length": length, "nullable": True, "editable": False}
+
+    return {
+        "name": TABLE_NAME,
+        "type": "Table",
+        "displayField": "event_name",
+        "description": "GIS for Good disaster events (DRP), one row per GLIDE number.",
+        "objectIdField": "OBJECTID",
+        "globalIdField": "GlobalID",
+        "hasAttachments": False,
+        "fields": [
+            {"name": "OBJECTID", "type": "esriFieldTypeOID", "alias": "OBJECTID", "nullable": False, "editable": False},
+            {"name": "GlobalID", "type": "esriFieldTypeGlobalID", "alias": "GlobalID", "length": 38,
+             "nullable": False, "editable": False},
+            text("glide_number", "GLIDE number", 20, nullable=False),
+            text("hzrd_type", "Event hazard type", 50, domain=hazard_domain()),
+            text("event_name", "Event name", 255),
+            {"name": "event_start_date", "type": "esriFieldTypeDate", "alias": "Event start date", "length": 8,
+             "nullable": True, "editable": True, "domain": None, "defaultValue": None},
+            text("event_desc", "Event description", 1000),
+            text("country_iso3", "Country (ISO3)", 3),
+            tracking("CreationDate", "esriFieldTypeDate", 8),
+            tracking("Creator", "esriFieldTypeString", 128),
+            tracking("EditDate", "esriFieldTypeDate", 8),
+            tracking("Editor", "esriFieldTypeString", 128),
+        ],
+        "indexes": [
+            {"name": "glide_number_uq", "fields": "glide_number", "isUnique": True, "isAscending": True,
+             "description": "One event per GLIDE number"},
+        ],
+        "editFieldsInfo": {"creationDateField": "CreationDate", "creatorField": "Creator",
+                           "editDateField": "EditDate", "editorField": "Editor"},
+    }
+
+
+# No Delete: events are referenced by resource records (denormalized), so removal is an admin task.
+SERVICE_CAPABILITIES = "Create,Query,Update,Editing"
+EDITOR_TRACKING = {
+    "editorTrackingInfo": {
+        "enableEditorTracking": True,
+        "enableOwnershipAccessControl": False,
+        "allowOthersToUpdate": True,
+        "allowOthersToDelete": False,
+        "allowOthersToQuery": True,
+        "allowAnonymousToUpdate": False,
+        "allowAnonymousToDelete": False,
+    }
+}
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dry-run", action="store_true", help="print the definitions and exit (no sign-in)")
+    p.add_argument("--portal", default="https://www.arcgis.com")
+    p.add_argument("--username")
+    p.add_argument("--profile", help="stored arcgis profile name (instead of --username)")
+    p.add_argument("--name", default=DEFAULT_NAME, help=f"service name (default {DEFAULT_NAME})")
+    p.add_argument("--folder", help="destination folder in the owner's content")
+    p.add_argument("--group", help="group id to share the service with (the catalog contributors group)")
+    p.add_argument("--public-view", action="store_true",
+                   help="also create a read-only (Query) view shared publicly, for Experience Builder")
+    return p.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    table = table_definition()
+    if args.dry_run:
+        print(json.dumps({"serviceCapabilities": SERVICE_CAPABILITIES, **EDITOR_TRACKING, "tables": [table]}, indent=2))
+        return
+
+    from arcgis.features import FeatureLayerCollection
+    from arcgis.gis import GIS
+
+    if args.profile:
+        gis = GIS(profile=args.profile)
+    elif args.username:
+        gis = GIS(args.portal, args.username, getpass.getpass(f"Password for {args.username}: "))
+    else:
+        sys.exit("Pass --username or --profile (or --dry-run).")
+    print(f"Signed in to {gis.properties.portalHostname} as {gis.users.me.username}")
+
+    if not gis.content.is_service_name_available(args.name, "featureService"):
+        sys.exit(f"A feature service named {args.name!r} already exists. Aborting; nothing was changed.")
+
+    item = gis.content.create_service(
+        name=args.name,
+        service_description="GIS for Good disaster events (DRP), keyed by GLIDE number",
+        has_static_data=False,
+        capabilities=SERVICE_CAPABILITIES,
+        folder=args.folder,
+        tags=["GIS for Good", "G4G", "DRP", "GLIDE", "events"],
+        snippet="Registry of Disaster Response Program events, one row per GLIDE number.",
+    )
+    print(f"Created empty service {item.id}")
+    flc = FeatureLayerCollection.fromitem(item)
+    result = flc.manager.add_to_definition({"tables": [table]})
+    if not result.get("success"):
+        sys.exit(f"add_to_definition failed: {result}. The empty service {item.id} was left for inspection.")
+    flc.manager.update_definition(EDITOR_TRACKING)
+
+    # Read back and verify the schema and the unique index.
+    flc = FeatureLayerCollection.fromitem(gis.content.get(item.id))
+    events = flc.tables[0]
+    names = {f["name"] for f in events.properties.fields}
+    missing = sorted({f["name"] for f in table["fields"]} - names)
+    if missing:
+        print(f"WARNING: fields missing after creation: {missing}")
+    unique = [i for i in events.properties.get("indexes", []) if i.get("isUnique") and
+              i.get("fields", "").lower() == "glide_number"]
+    if not unique:
+        print("WARNING: the unique index on glide_number was not created; add it before going live.")
+
+    if args.group:
+        group = gis.groups.get(args.group)
+        if group is None:
+            print(f"WARNING: group {args.group} not found; share the item manually.")
+        else:
+            item.sharing.groups.add(group)
+
+    print(f"\nEvents service item: {item.homepage}")
+    print(f"Events table URL (set ARCGIS_EVENTS_URL and the XLSForm EVENTS_URL to this): {events.url}")
+
+    if args.public_view:
+        view = flc.manager.create_view(name=f"{args.name}_public", capabilities="Query")
+        view.sharing.sharing_level = "EVERYONE"
+        print(f"Public read-only view: {view.homepage}")
+
+
+if __name__ == "__main__":
+    main()
