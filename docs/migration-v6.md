@@ -154,10 +154,9 @@ unique index would also reject a second blank value.
 
 Capabilities: Create, Query, Update (no Delete).
 
-**Optional GLIDE (applied).** The table was first created with `glide_number` required and a unique
-index `glide_number_uq`. To allow events without a GLIDE number, the index was dropped, `glide_number`
-was made nullable in place (`updateDefinition`; the `G4G_Events_public` view needed no change), and the
-non-unique indexes `glide_number_idx` and `event_name_idx` were added. The existing row was kept.
+**Names.** The table was first published as `G4G_Events` (with `G4G_Events_public`). It was recreated
+empty as `DRP_Events` and `DRP_Events_public` with the same schema, indexes, capabilities and sharing,
+and the old items were deleted. The only row in the old table was a test event.
 
 How the app avoids duplicate events (it runs just before adding a new one):
 - Same GLIDE number as a registered event: the registered event is used. A GLIDE number is never
@@ -169,21 +168,24 @@ How the app avoids duplicate events (it runs just before adding a new one):
   match a resource to its event by GLIDE number, or by name and start date when there is no GLIDE.
 
 **Created** (owner `vdesrosier_esriaiddev`, folder "GIS for Good Resource Hub"):
-- `G4G_Events` (private, item `48ccb35f6d224073ba025923a8965aff`):
-  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events/FeatureServer/0`
-- `G4G_Events_public` (Query-only view shared with everyone, item `21107c43bb8749a984d26452ddbda3a1`):
-  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events_public/FeatureServer/0`
+- `DRP_Events` (private, item `a22cd6cb05ed447da0bca2b452ee7797`):
+  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/DRP_Events/FeatureServer/0`
+- `DRP_Events_public` (Query-only view shared with everyone, item `1119a58cb1c447b78b7ed58d329d0492`):
+  `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/DRP_Events_public/FeatureServer/0`
+
+Both items, and the `G4G_AIFeedback` table (ADR-0007), are shared with "GIS for Good Resource Assistant
+Group" (`f73fe4a832f34e458f89c4b8fa0093e9`); `DRP_Events_public` is also shared with Everyone.
 
 Remaining:
-- Share `G4G_Events` so submitters can look up and add events. There is no dedicated contributors
-  group. The v6 `_form` view is shared with Everyone plus "GIS for Good Shared"
-  (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`).
-  Share the table with those two groups, or with the organization. Don't share the editable table with
-  Everyone; anonymous reads go through `G4G_Events_public`.
-- The app uses the `G4G_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json` and
+- Make sure every submitter can read and add events: members of the group above can. To open it up
+  further, share `DRP_Events` with the groups that hold the `_form` view ("GIS for Good Shared"
+  `bc83dc2736c548aa91b03fe1bfabacc0`, "GIS For Good Resources" `eb6b95d5fa284190882798ce2f6b90c6`) or
+  with the organization. Don't share the editable table with Everyone; anonymous reads go through
+  `DRP_Events_public`.
+- The app uses the `DRP_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json` and
   `DEFAULT_EVENTS_URL` in `frontend/src/config.ts`), so nothing needs to be entered in the GC Apps
   Dashboard. Set `ARCGIS_EVENTS_URL` only to use a different table. The app writes to it.
-- The v6 XLSForm reads from `G4G_Events_public`, because the Survey123 form is shared with Everyone and
+- The v6 XLSForm reads from `DRP_Events_public`, because the Survey123 form is shared with Everyone and
   `pulldata("@layer")` only reads.
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
@@ -204,9 +206,9 @@ The v6 URLs and item IDs (section 1):
 | Consumer | Setting | New value |
 |---|---|---|
 | This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | Nothing to set: defaults to the `_form` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` (`gcapps.json` default and `DEFAULT_LAYER_URL` in `frontend/src/config.ts`) |
-| This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `G4G_Events/FeatureServer/0` |
+| This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `DRP_Events/FeatureServer/0` |
 | This app: duplicate check | `ARCGIS_CATALOG_URL` (`catalogUrl` in `_config.js`) | The public catalog view `/0` once created (section 2). Until then it defaults to the `_results` view, which only its owner and admins can read; for other submitters the check is skipped |
-| This app: learning (ADR-0007) | `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) | Nothing to set: defaults to `G4G_Feedback/FeatureServer/0` (item `e789be97530c48659365edd049285513`, `scripts/feedback-table/`) |
+| This app: learning (ADR-0007) | `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) | Nothing to set: defaults to `G4G_AIFeedback/FeatureServer/0` (item `9ea9c47a45684a81b6b5fc893905c1e5`, `scripts/feedback-table/`) |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
 | Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link (above) |
@@ -239,16 +241,17 @@ dashboard still holds the legacy `_form` URL, clear it (the default applies) or 
 
 ## Deployment order
 
-1. Events table: created (section 3). Share `G4G_Events` with the two groups or the organization. The
-   app already defaults to it. Share the `G4G_Feedback` table (ADR-0007, created, private) with the
-   same groups; without access, submitters' corrections are neither saved nor used.
+1. Events and AI feedback tables: created and shared with "GIS for Good Resource Assistant Group"
+   (section 3). The app defaults to both. Share `DRP_Events` and `G4G_AIFeedback` (ADR-0007) with every
+   group whose members submit; without access, events can't be looked up or added, and corrections are
+   neither saved nor used.
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
    **Done**: published and checked.
 3. Create the `_form` and catalog views (section 2). **`_form` done** (created by Survey123, matches);
    the catalog view is still to create. Then set `ARCGIS_CATALOG_URL` to it for the duplicate check.
-4. Republish the v6 XLSForm over the existing survey in Survey123 Connect: the GLIDE number, event
-   start date and event description became optional. This is a form-only change: the layer fields are
-   already nullable, and the Events table change is done (section 3).
+4. Republish the v6 XLSForm over the existing survey in Survey123 Connect. **Needed again**: the
+   event lookup now reads `DRP_Events_public` (the old `G4G_Events_public` view was deleted, so the
+   published form can't find events until it is republished). Form-only: no layer change.
 5. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of
    the app if possible (section 4).
 6. **Go live:**

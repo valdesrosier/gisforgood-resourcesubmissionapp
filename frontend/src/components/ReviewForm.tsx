@@ -73,7 +73,8 @@ export function ReviewForm(props: {
   /** "Learn from my changes" (ADR-0007): opt-in, its note, and the AI-drafted fields changed so far. */
   learn: LearnState;
   onLearn: (patch: Partial<LearnState>) => void;
-  changedFields: string[];
+  /** The submitter's corrections to the AI draft, in plain words (describeDiff). */
+  changes: string[];
   issues: DraftIssue[];
   showErrors: boolean;
   onSubmit: () => void;
@@ -81,7 +82,7 @@ export function ReviewForm(props: {
 }) {
   const {
     draft: d, onChange, eventsConfigured, eventMode, onEventMode, eventList, pickedEvent, onPickEvent, eventNotice,
-    eventDuplicate, learn, onLearn, changedFields, issues, showErrors, onSubmit, submitting,
+    eventDuplicate, learn, onLearn, changes, issues, showErrors, onSubmit, submitting,
   } = props;
   const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
     onChange({ [k]: v } as Partial<ResourceDraft>);
@@ -304,11 +305,16 @@ export function ReviewForm(props: {
         </label>
         {learn.enabled && (
           <>
-            <p className="help">
-              {changedFields.length
-                ? `You changed ${changedFields.length} AI-drafted field${changedFields.length === 1 ? '' : 's'}: ${changedFields.join(', ')}.`
-                : 'You haven’t changed any AI-drafted field yet. You can still explain what the draft got right or wrong.'}
-            </p>
+            {changes.length ? (
+              <div className="help learn-changes">
+                <p>You changed {changes.length} AI-drafted field{changes.length === 1 ? '' : 's'}:</p>
+                <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+              </div>
+            ) : (
+              <p className="help">
+                You haven’t changed any AI-drafted field yet. You can still explain what the draft got right or wrong.
+              </p>
+            )}
             <TextField label="What should the AI learn?" required multiline maxLength={FEEDBACK_LENGTHS.explanation}
               value={learn.explanation || null} onChange={(v) => onLearn({ explanation: v ?? '' })}
               placeholder="For example: Only the hazard was wrong; this page is about floods, not earthquakes."

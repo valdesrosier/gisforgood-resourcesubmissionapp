@@ -58,7 +58,7 @@ When code or issues name a concept, use the term as defined here.
   submission (same or similar link, same section of the same website, similar name). Shown as a
   warning after the scan; the contributor confirms before submitting.
 - **Correction** (feedback) — how a submitter who ticked "Learn from my changes" changed the AI draft,
-  with their explanation, stored in the **Feedback table** (`G4G_Feedback`). Later scans of similar
+  with their explanation, stored in the **Feedback table** (`G4G_AIFeedback`). Later scans of similar
   resources use a few corrections as guidance (ADR-0007).
 
 ## Status & visibility

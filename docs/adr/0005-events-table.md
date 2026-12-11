@@ -21,7 +21,7 @@ Experience Builder and Sal read one flat layer and can't join tables.
   `^[A-Z]{2}-\d{4}-\d{6}-[A-Z]{3}$`. The event name and hazard are required; the start date and
   description are optional.
 - A hosted **Events table** holds one row per event, identified by its **GlobalID**: GLIDE number,
-  hazard type, name, start date, description, ISO3 country. Its URL defaults to the `G4G_Events` table
+  hazard type, name, start date, description, ISO3 country. Its URL defaults to the `DRP_Events` table
   and can be overridden (`ARCGIS_EVENTS_URL` / `_config.js` `eventsUrl`). It is created by
   `scripts/events-table/create_events_table.py`.
 - **A GLIDE number is never registered twice**, and may be blank. A unique index can't express that

@@ -888,3 +888,21 @@ body::before {
   color: var(--text-faint);
   margin-top: 2px;
 }
+
+.learn-changes {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+}
+
+.learn-changes p {
+  margin: 0 0 4px;
+}
+
+.learn-changes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.learn-changes li + li {
+  margin-top: 2px;
+}

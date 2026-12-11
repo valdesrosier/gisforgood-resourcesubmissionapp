@@ -7,7 +7,7 @@ import {
 } from '@shared/feedback';
 import { configuration } from '../config';
 
-/** The G4G_Feedback hosted table (ADR-0007), read and written with the signed-in user's session. */
+/** The G4G_AIFeedback hosted table (ADR-0007), read and written with the signed-in user's session. */
 function feedbackTable(): FeatureLayer | null {
   const url = configuration.feedbackUrl?.trim();
   return url ? new FeatureLayer({ url }) : null;

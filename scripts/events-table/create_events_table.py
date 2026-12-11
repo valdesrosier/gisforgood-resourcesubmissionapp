@@ -1,4 +1,4 @@
-"""Create the G4G Events hosted table (ADR-0005). Run by a catalog administrator; never run in CI.
+"""Create the DRP Events hosted table (ADR-0005). Run by a catalog administrator; never run in CI.
 
 The table is the registry of Disaster Response Program (DRP) disaster events, one row per event, keyed by
 GlobalID. The GLIDE number is optional and never repeats when filled in (the app checks before adding).
@@ -8,7 +8,7 @@ new event; Survey123 reads it with pulldata("@layer") by GLIDE number.
 Usage:
     python create_events_table.py --dry-run                       # print the definition, no sign-in
     python create_events_table.py --portal https://www.arcgis.com --username <you> \
-        [--name G4G_Events] [--folder "GIS for Good"] [--group <group id>] [--public-view]
+        [--name DRP_Events] [--folder "GIS for Good Resource Hub"] [--group <group id>]... [--public-view]
 
 Sign-in: --pro uses the active ArcGIS Pro sign-in (run with Pro's Python), --client-id opens an
 OAuth browser sign-in (works for SSO accounts), --profile uses a stored arcgis profile, and
@@ -26,7 +26,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 XLSFORM = REPO / "docs" / "schema" / "G4G v6.xlsx"
 
-DEFAULT_NAME = "G4G_Events"
+DEFAULT_NAME = "DRP_Events"
 TABLE_NAME = "Events"
 
 
@@ -60,7 +60,7 @@ def table_definition() -> dict:
         "name": TABLE_NAME,
         "type": "Table",
         "displayField": "event_name",
-        "description": "GIS for Good disaster events (DRP), one row per GLIDE number.",
+        "description": "GIS for Good disaster events (DRP), one row per disaster event.",
         "objectIdField": "OBJECTID",
         "globalIdField": "GlobalID",
         "hasAttachments": False,
@@ -119,7 +119,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--client-id", help="OAuth app client ID for interactive browser sign-in (SSO accounts)")
     p.add_argument("--name", default=DEFAULT_NAME, help=f"service name (default {DEFAULT_NAME})")
     p.add_argument("--folder", help="destination folder in the owner's content")
-    p.add_argument("--group", help="group id to share the service with (the catalog contributors group)")
+    p.add_argument("--group", action="append", default=[],
+                   help="group id to share the table (and the public view) with; repeatable")
     p.add_argument("--public-view", action="store_true",
                    help="also create a read-only (Query) view shared publicly, for Experience Builder")
     return p.parse_args()
@@ -178,11 +179,13 @@ def main() -> None:
         if field not in indexed:
             print(f"WARNING: the index on {field} was not created; add it (non-unique) for faster lookups.")
 
-    if args.group:
-        group = gis.groups.get(args.group)
+    groups = []
+    for gid in args.group:
+        group = gis.groups.get(gid)
         if group is None:
-            print(f"WARNING: group {args.group} not found; share the item manually.")
+            print(f"WARNING: group {gid} not found; share the item manually.")
         else:
+            groups.append(group)
             item.sharing.groups.add(group)
 
     print(f"\nEvents service item: {item.homepage}")
@@ -191,6 +194,8 @@ def main() -> None:
     if args.public_view:
         view = flc.manager.create_view(name=f"{args.name}_public", capabilities="Query")
         view.sharing.sharing_level = "EVERYONE"
+        for group in groups:
+            view.sharing.groups.add(group)
         if args.folder:
             view.move(args.folder)
         print(f"Public read-only view: {view.homepage}")

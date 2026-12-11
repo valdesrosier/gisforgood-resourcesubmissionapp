@@ -1,11 +1,11 @@
-# G4G Feedback table
+# G4G AI Feedback table
 
 "Learn from my changes" (ADR-0007): submitters who opt in save how they corrected the AI draft; later
 extractions use a few relevant corrections as guidance.
 
 **Created** (owner `vdesrosier_esriaiddev`, folder "GIS for Good Resource Hub"):
-`G4G_Feedback`, private, item `e789be97530c48659365edd049285513`:
-`https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Feedback/FeatureServer/0`.
+`G4G_AIFeedback`, private (shared with "GIS for Good Resource Assistant Group"), item `9ea9c47a45684a81b6b5fc893905c1e5`:
+`https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_AIFeedback/FeatureServer/0`.
 The app uses it by default (`ARCGIS_FEEDBACK_URL`).
 
 | Field | Type | Notes |
@@ -37,6 +37,9 @@ Run with ArcGIS Pro's Python (`arcgispro-py3`) for `--pro`.
 
 ## Sharing
 
-The table is private and shared with no groups, like `G4G_Events` today. Before go-live, share it
-with the same groups as the `_form` view and `G4G_Events` ("GIS for Good Shared" and "GIS For Good
-Resources"), so submitters can save and read corrections. Never share it with Everyone.
+The table is private and shared with "GIS for Good Resource Assistant Group"
+(`f73fe4a832f34e458f89c4b8fa0093e9`), like `DRP_Events`. Share it with every group whose members
+submit, so they can save and read corrections. Never share it with Everyone.
+
+The table was first created as `G4G_Feedback` and recreated empty as `G4G_AIFeedback`; the old item
+was deleted.

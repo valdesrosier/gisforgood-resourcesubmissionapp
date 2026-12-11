@@ -1,4 +1,4 @@
-"""Create the G4G Feedback hosted table (ADR-0007). Run by a catalog administrator; never run in CI.
+"""Create the G4G AI Feedback hosted table (ADR-0007). Run by a catalog administrator; never run in CI.
 
 "Learn from my changes": when a submitter opts in, the submission app adds one row describing how they
 corrected the AI draft (the AI and the submitted value of every changed field, as JSON) plus their
@@ -7,7 +7,7 @@ them to the prompt as guidance.
 
 Usage:
     python create_feedback_table.py --dry-run                     # print the definition, no sign-in
-    python create_feedback_table.py --pro [--name G4G_Feedback] [--folder "GIS for Good Resource Hub"] \
+    python create_feedback_table.py --pro [--name G4G_AIFeedback] [--folder "GIS for Good Resource Hub"] \
         [--group <group id>]
 
 Sign-in: --pro uses the active ArcGIS Pro sign-in (run with Pro's Python), --client-id opens an
@@ -24,7 +24,7 @@ import getpass
 import json
 import sys
 
-DEFAULT_NAME = "G4G_Feedback"
+DEFAULT_NAME = "G4G_AIFeedback"
 TABLE_NAME = "Feedback"
 
 # Text lengths; keep in sync with FEEDBACK_LENGTHS in shared/feedback.ts.

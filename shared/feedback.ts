@@ -1,6 +1,6 @@
 /**
  * "Learn from my changes" (ADR-0007). When a submitter opts in, the app stores how they corrected
- * the AI draft in the G4G_Feedback table; later extractions get a few relevant past corrections as
+ * the AI draft in the G4G_AIFeedback table; later extractions get a few relevant past corrections as
  * guidance.
  *
  * Capture compares what would have been written had the submitter changed nothing
@@ -11,9 +11,11 @@
  * sanitizeFeedback rebuilds every example from scratch before anything reaches the model.
  */
 import { buildFeature } from './buildFeature';
+import { choicesOf, plainText, type ChoiceListName } from './codes';
 import type { ResourceDraft } from './draft';
 import { registrableDomain } from './duplicates';
 import { extractionJsonSchema } from './extractionSchema';
+import feedbackLabels from './feedbackLabels.json';
 
 /** AI-drafted fields compared on capture (the extraction schema, minus the link and GLIDE number). */
 export const FEEDBACK_FIELDS: readonly string[] = Object.keys(extractionJsonSchema.schema.properties)
@@ -21,7 +23,7 @@ export const FEEDBACK_FIELDS: readonly string[] = Object.keys(extractionJsonSche
 
 const FEEDBACK_FIELD_SET = new Set(FEEDBACK_FIELDS);
 
-/** G4G_Feedback text field lengths (scripts/feedback-table). */
+/** G4G_AIFeedback text field lengths (scripts/feedback-table). */
 export const FEEDBACK_LENGTHS = {
   resource_url: 2048,
   resource_domain: 255,
@@ -80,6 +82,79 @@ export function diffDrafts(ai: ResourceDraft, final: ResourceDraft): FeedbackDif
   return diff;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Plain-words description of a diff (review form, summarize_feedback.py mirrors it)
+
+interface FieldLabel { label: string; list?: string }
+const FIELD_LABELS = feedbackLabels.fields as Record<string, FieldLabel>;
+const VALUE_LABELS = feedbackLabels.values as Record<string, Record<string, string>>;
+
+/** Short label for an AI-drafted field ("SDGs", "Hazards"), falling back to the field name. */
+export function fieldLabel(field: string): string {
+  return FIELD_LABELS[field]?.label ?? field;
+}
+
+/** Readable label for a stored value: short override, then the XLSForm label, then the value itself. */
+export function valueLabel(field: string, value: string): string {
+  const list = FIELD_LABELS[field]?.list;
+  if (!list) return value;
+  const short = VALUE_LABELS[list]?.[value];
+  if (short) return short;
+  const label = choicesOf(list as ChoiceListName).find((c) => c.code === value)?.label;
+  if (!label) return value;
+  const text = plainText(label);
+  return list === 'hzrd_type' ? text.replace(/^[A-Z]{2} - /, '') : text;
+}
+
+const LONG_TEXT = 80;
+const NONE = 'None';
+const listOf = (v: FeedbackValue) => (Array.isArray(v) ? v : []);
+const keywordList = (v: FeedbackValue) =>
+  (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map((k) => k.trim()).filter(Boolean);
+
+function addedRemoved(ai: string[], final: string[], label: (v: string) => string, key = (v: string) => v): string {
+  const a = new Set(ai.map(key));
+  const b = new Set(final.map(key));
+  const added = final.filter((x) => !a.has(key(x))).map(label);
+  const removed = ai.filter((x) => !b.has(key(x))).map(label);
+  if (!added.length && !removed.length) return 'reordered';
+  return [added.length && `added ${added.join(', ')}`, removed.length && `removed ${removed.join(', ')}`]
+    .filter(Boolean).join('; ');
+}
+
+/** What happened to one field, in plain words (without the field label). */
+function describeValue(field: string, c: FieldChange): string {
+  const label = (v: string) => valueLabel(field, v);
+  if (field === 'keywords') {
+    return addedRemoved(keywordList(c.ai), keywordList(c.final), (k) => k, (k) => k.toLowerCase());
+  }
+  if (Array.isArray(c.ai) || Array.isArray(c.final)) {
+    const a = listOf(c.ai);
+    const b = listOf(c.final);
+    if (a.length === 1 && b.length <= 1) return `changed from ${label(a[0])} to ${b.length ? label(b[0]) : NONE}`;
+    return addedRemoved(a, b, label);
+  }
+  const ai = typeof c.ai === 'string' ? c.ai : null;
+  const final = typeof c.final === 'string' ? c.final : null;
+  const long = field === 'short_desc_2000' || (ai?.length ?? 0) > LONG_TEXT || (final?.length ?? 0) > LONG_TEXT;
+  if (ai == null) return long ? 'added' : `set to ${final == null ? NONE : label(final)}`;
+  if (final == null) return long ? 'cleared' : `cleared (was ${label(ai)})`;
+  return long ? 'edited' : `${label(ai)} → ${label(final)}`;
+}
+
+/** One correction in plain words: "SDGs: added SDG 1 No Poverty; removed SDG 13 Climate Action". */
+export function describeChange(field: string, c: FieldChange): string {
+  return `${fieldLabel(field)}: ${describeValue(field, c)}`;
+}
+
+/** Every correction in a diff, in form order. */
+export function describeDiff(diff: FeedbackDiff): string[] {
+  const order = new Map(FEEDBACK_FIELDS.map((f, i) => [f, i]));
+  return Object.keys(diff)
+    .sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99))
+    .map((f) => describeChange(f, diff[f]));
+}
+
 const clip = (s: string | null | undefined, n: number) => (s ? s.trim().slice(0, n) || null : null);
 
 function capDiff(diff: FeedbackDiff, maxChars: number, textCap: number): FeedbackDiff {
@@ -100,7 +175,7 @@ export interface FeedbackCapture {
   objectId: number | null;
 }
 
-/** The G4G_Feedback row for an opted-in submission. Username and date come from editor tracking. */
+/** The G4G_AIFeedback row for an opted-in submission. Username and date come from editor tracking. */
 export function feedbackAttributes(c: FeedbackCapture): Record<string, unknown> {
   const diff = diffDrafts(c.aiDraft, c.finalDraft);
   const url = c.finalDraft.resource_url || c.url;
@@ -176,7 +251,7 @@ export function sanitizeFeedback(raw: unknown, max = MAX_FEEDBACK_SENT): Feedbac
   return raw.slice(0, max).map(cleanExample).filter((e): e is FeedbackExample => e != null);
 }
 
-/** A G4G_Feedback row (FEEDBACK_READ_FIELDS) as an example; null when unusable. */
+/** A G4G_AIFeedback row (FEEDBACK_READ_FIELDS) as an example; null when unusable. */
 export function feedbackFromAttributes(a: Record<string, unknown>): FeedbackExample | null {
   let changes: unknown = null;
   try {
@@ -236,10 +311,10 @@ function changeLine(field: string, c: FieldChange): string {
     const added = [...b].filter((x) => !a.has(x));
     const removed = [...a].filter((x) => !b.has(x));
     const parts = [added.length && `added ${added.join(', ')}`, removed.length && `removed ${removed.join(', ')}`].filter(Boolean);
-    return `- ${field}: AI ${show(c.ai)} -> submitted ${show(c.final)}${parts.length ? ` (${parts.join('; ')})` : ''}`;
+    return `- ${field} (${fieldLabel(field)}): AI ${show(c.ai)} -> submitted ${show(c.final)}${parts.length ? ` (${parts.join('; ')})` : ''}`;
   }
   const cut = (v: FeedbackValue) => (typeof v === 'string' && v.length > 200 ? `${v.slice(0, 200)}…` : v);
-  return `- ${field}: AI ${show(cut(c.ai))} -> submitted ${show(cut(c.final))}`;
+  return `- ${field} (${fieldLabel(field)}): AI ${show(cut(c.ai))} -> submitted ${show(cut(c.final))}`;
 }
 
 /** Default size of the guidance block, in characters (roughly 1,000 tokens). */

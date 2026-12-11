@@ -15,7 +15,7 @@ really wrong, so a raw diff can't be trusted on its own.
 - **Opt-in capture.** A "Learn from my changes" checkbox at the bottom of the review form, unchecked by
   default. Ticking it reveals a required explanation ("If only one thing was really wrong, say so").
   Nothing is saved unless the box is ticked.
-- **G4G_Feedback table** (private hosted table, `scripts/feedback-table/create_feedback_table.py`,
+- **G4G_AIFeedback table** (private hosted table, `scripts/feedback-table/create_feedback_table.py`,
   Create and Query only, editor tracking on). After the resource is written, the browser adds one row
   with the signed-in user's session: resource URL, registrable domain, ArcGIS item type, resource name,
   GlobalID and OBJECTID, the changed fields, the explanation, and `diff_json` (the AI and the submitted
@@ -34,7 +34,7 @@ really wrong, so a raw diff can't be trusted on its own.
   lessons apply only to comparable resources, and the page itself still decides every value. The
   response reports `learnedFrom` (corrections used).
 - Everything degrades silently: no table, no access, or a slow read means a normal scan.
-- `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) defaults to the G4G_Feedback table.
+- `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) defaults to the G4G_AIFeedback table.
 - `scripts/feedback-table/summarize_feedback.py` summarizes the table (most-corrected fields, codes
   added and removed, common swaps, recent explanations) so recurring lessons can be moved into the
   prompt rules.
@@ -53,5 +53,5 @@ submitter reviews anyway.
 - A wrong correction can mislead later drafts of similar resources. The submitter's note, the
   "comparable resources only" rule and periodic review with the summary script limit this; an
   administrator can delete bad rows (the table has no Delete capability for submitters).
-- The table must be shared with the same groups as the `_form` view and G4G_Events before go-live, or
+- The table must be shared with every group whose members submit (like DRP_Events), or
   saving and learning are skipped for those submitters.

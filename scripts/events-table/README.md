@@ -1,8 +1,8 @@
 # Events table creation script
 
-`create_events_table.py` creates the **G4G Events** hosted table (see
+`create_events_table.py` creates the **DRP Events** hosted table (see
 [ADR-0005](../../docs/adr/0005-events-table.md)): the registry of Disaster Response Program (DRP)
-events, one row per GLIDE number. A catalog administrator runs it once. It never edits existing items:
+events, one row per disaster event. A catalog administrator runs it once. It never edits existing items:
 it stops if a service with the same name already exists.
 
 ## Prerequisites
@@ -20,7 +20,7 @@ python scripts/events-table/create_events_table.py --dry-run
 
 # Create the table (prompts for the password)
 python scripts/events-table/create_events_table.py --username <you> \
-    --folder "GIS for Good" --group <contributors group id> [--public-view]
+    --folder "GIS for Good Resource Hub" --group <group id> [--group <group id>] [--public-view]
 
 # Or use a stored arcgis profile
 python scripts/events-table/create_events_table.py --profile g4g --group <group id>
@@ -28,9 +28,9 @@ python scripts/events-table/create_events_table.py --profile g4g --group <group 
 
 | Option | Purpose |
 |---|---|
-| `--name` | Service name (default `G4G_Events`) |
+| `--name` | Service name (default `DRP_Events`) |
 | `--folder` | Destination folder in your content |
-| `--group` | Shares the item with the contributors group, so the app and Survey123 can read and add events |
+| `--group` | Shares the table (and the public view) with a group, so the app can read and add events. Repeatable |
 | `--public-view` | Also creates a read-only `<name>_public` view shared with everyone (for Experience Builder) |
 
 ## What it creates
@@ -51,19 +51,19 @@ because resource records keep denormalized copies of the event fields. Editor tr
 
 The script reads the definition back and warns if a field or an index is missing.
 
-The live `G4G_Events` table was first created with a required `glide_number` and a unique index
-`glide_number_uq`. That index was dropped, the field made nullable, and the two non-unique indexes
-added, keeping the existing rows (see `docs/migration-v6.md` section 3). Explicitly
+The live `DRP_Events` table and `DRP_Events_public` view were created with this script
+(`--folder "GIS for Good Resource Hub" --group f73fe4a832f34e458f89c4b8fa0093e9 --public-view`): items
+`a22cd6cb05ed447da0bca2b452ee7797` and `1119a58cb1c447b78b7ed58d329d0492`. Explicitly
 listing the editor-tracking fields in `add_to_definition` has not been tested against ArcGIS Online.
 If the script warns about them, check that editor tracking is on in the item settings.
 
 ## After running
 
-1. The app uses the `G4G_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json`, and
+1. The app uses the `DRP_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json`, and
    `DEFAULT_EVENTS_URL` in `frontend/src/config.ts`). If you create a table at a different URL, set
    `ARCGIS_EVENTS_URL` in the GC Apps Dashboard (or `eventsUrl` in `frontend/public/_config.js` for
    local dev) to the printed table URL (`…/FeatureServer/0`).
-2. `EVENTS_URL` in `scripts/xlsform_v5_to_v6.py` points at the read-only `G4G_Events_public` view (the
+2. `EVENTS_URL` in `scripts/xlsform_v5_to_v6.py` points at the read-only `DRP_Events_public` view (the
    form only reads events). Rerun the script to regenerate `docs/schema/G4G v6.xlsx`, then republish the
    Survey123 form.
 3. Survey123 can read events with `pulldata("@layer")` but cannot add rows to a second table. New events

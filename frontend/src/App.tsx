@@ -6,7 +6,7 @@ import { eventsConfigured, listEvents } from './arcgis/events';
 import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
 import { feedbackFor, loadFeedback, saveFeedback } from './arcgis/feedback';
-import { MIN_EXPLANATION, diffDrafts } from '@shared/feedback';
+import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
 import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
@@ -55,7 +55,7 @@ export default function App() {
   const [itemType, setItemType] = useState<string | null>(null);
   const [learn, setLearn] = useState<LearnState>({ enabled: false, explanation: '' });
   const [feedbackSaved, setFeedbackSaved] = useState<boolean | null>(null);
-  const changedFields = useMemo(() => (aiDraft ? Object.keys(diffDrafts(aiDraft, draft)) : []), [aiDraft, draft]);
+  const changes = useMemo(() => (aiDraft ? describeDiff(diffDrafts(aiDraft, draft)) : []), [aiDraft, draft]);
   /** GLIDE number whose hazard and country were last prefilled for a new disaster. */
   const prefilledGlide = useRef<string | null>(null);
   /** Set after a submission so the next duplicate check includes the new record. */
@@ -365,7 +365,7 @@ export default function App() {
               eventsConfigured={eventsConfigured()} eventMode={eventMode} onEventMode={handleEventMode}
               eventList={eventList} pickedEvent={pickedEvent} onPickEvent={(ev) => pickEvent(ev)}
               eventNotice={eventNotice} eventDuplicate={eventDuplicate}
-              learn={learn} onLearn={(patch) => setLearn((l) => ({ ...l, ...patch }))} changedFields={changedFields}
+              learn={learn} onLearn={(patch) => setLearn((l) => ({ ...l, ...patch }))} changes={changes}
               issues={issues} showErrors={showErrors}
               onSubmit={handleSubmit} submitting={submitting} />
           </div>

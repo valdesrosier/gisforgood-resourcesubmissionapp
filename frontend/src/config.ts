@@ -3,11 +3,11 @@ interface GCAppsConfiguration {
   portalUrl: string;
   /** Submission (`_form`) view, layer 0. Falls back to DEFAULT_LAYER_URL when blank. */
   layerUrl: string;
-  /** G4G Events hosted table, layer 0 (ADR-0005). Falls back to DEFAULT_EVENTS_URL when blank. */
+  /** DRP Events hosted table, layer 0 (ADR-0005). Falls back to DEFAULT_EVENTS_URL when blank. */
   eventsUrl: string;
   /** Readable catalog view, layer 0, for the duplicate check after a scan. Falls back to DEFAULT_CATALOG_URL when blank. */
   catalogUrl: string;
-  /** G4G_Feedback hosted table, layer 0 ("Learn from my changes", ADR-0007). Falls back to DEFAULT_FEEDBACK_URL when blank. */
+  /** G4G_AIFeedback hosted table, layer 0 ("Learn from my changes", ADR-0007). Falls back to DEFAULT_FEEDBACK_URL when blank. */
   feedbackUrl: string;
 }
 
@@ -15,9 +15,9 @@ interface GCAppsConfiguration {
 export const DEFAULT_LAYER_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0';
 
-/** The G4G_Events table created by scripts/events-table. Override with ARCGIS_EVENTS_URL. */
+/** The DRP_Events table created by scripts/events-table. Override with ARCGIS_EVENTS_URL. */
 export const DEFAULT_EVENTS_URL =
-  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Events/FeatureServer/0';
+  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/DRP_Events/FeatureServer/0';
 
 /**
  * Catalog view read by the duplicate check (docs/migration-v6.md section 2). Interim default: the
@@ -27,9 +27,9 @@ export const DEFAULT_EVENTS_URL =
 export const DEFAULT_CATALOG_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0';
 
-/** The G4G_Feedback table created by scripts/feedback-table. Override with ARCGIS_FEEDBACK_URL. */
+/** The G4G_AIFeedback table created by scripts/feedback-table. Override with ARCGIS_FEEDBACK_URL. */
 export const DEFAULT_FEEDBACK_URL =
-  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Feedback/FeatureServer/0';
+  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_AIFeedback/FeatureServer/0';
 
 declare global {
   interface Window {

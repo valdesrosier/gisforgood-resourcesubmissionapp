@@ -34,7 +34,7 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
   same website, similar name) and asks the contributor to confirm before submitting. It is a warning,
   not a block.
 - **Learn from my changes** (opt-in, ADR-0007): a submitter can tick a box at the bottom of the review
-  form and explain what the AI got wrong. The correction is saved to the private `G4G_Feedback` table
+  form and explain what the AI got wrong. The correction is saved to the private `G4G_AIFeedback` table
   (`scripts/feedback-table/`), and later scans of similar resources (same website, then same ArcGIS item
   type, then most recent) get a few corrections as prompt guidance. Usernames never reach the model; a
   feedback failure never blocks a submission.
@@ -79,11 +79,11 @@ HOST=127.0.0.1 PORT=7071 ARCGIS_CLIENT_ID=<client id> ARCGIS_PORTAL_URL=https://
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
 `ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`; defaults to the
 v6 `_form` view), and
-`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table), and
+`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `DRP_Events` table), and
 `ARCGIS_CATALOG_URL` (the layer the duplicate check reads; set it to the public catalog view `/0` once
 it exists. It defaults to the v6 `_results` view, which only its owner and admins can read, so for other
 submitters the check is skipped), and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
-defaults to the `G4G_Feedback` table). Set a URL only to use a different view or table. These
+defaults to the `G4G_AIFeedback` table). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:
