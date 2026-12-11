@@ -12,6 +12,8 @@ const LAYER_URL = configuration.layerUrl;
 
 export interface SubmitResult {
   objectId: number;
+  /** GlobalID of the new resource record, when the service returns it. */
+  globalId: string | null;
   attachmentId?: number;
   screenshotAttached: boolean;
   /** Set when a DRP submission registered a new event in the Events table. */
@@ -62,7 +64,8 @@ export async function submitResource(
     throw new Error(`applyEdits failed: ${addResult?.error?.message ?? 'unknown'}`);
   }
   const objectId = addResult.objectId as number;
-  const base = { objectId, eventCreated, eventReused };
+  const globalId = typeof addResult.globalId === 'string' ? addResult.globalId : null;
+  const base = { objectId, globalId, eventCreated, eventReused };
 
   if (!thumbnail) return { ...base, screenshotAttached: false };
 

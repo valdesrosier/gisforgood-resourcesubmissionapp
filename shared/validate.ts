@@ -46,7 +46,8 @@ export function isAllowedSingle(
 }
 
 export interface DraftIssue {
-  field: keyof ResourceDraft | 'thumbnail';
+  /** learn_explanation: the "Learn from my changes" note (ADR-0007). */
+  field: keyof ResourceDraft | 'thumbnail' | 'learn_explanation';
   message: string;
 }
 

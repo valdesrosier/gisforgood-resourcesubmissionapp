@@ -57,6 +57,9 @@ When code or issues name a concept, use the term as defined here.
 - **Related resource** — an existing catalog record that may describe the same resource as a new
   submission (same or similar link, same section of the same website, similar name). Shown as a
   warning after the scan; the contributor confirms before submitting.
+- **Correction** (feedback) — how a submitter who ticked "Learn from my changes" changed the AI draft,
+  with their explanation, stored in the **Feedback table** (`G4G_Feedback`). Later scans of similar
+  resources use a few corrections as guidance (ADR-0007).
 
 ## Status & visibility
 

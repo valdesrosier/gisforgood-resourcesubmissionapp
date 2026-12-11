@@ -206,6 +206,7 @@ The v6 URLs and item IDs (section 1):
 | This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | Nothing to set: defaults to the `_form` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` (`gcapps.json` default and `DEFAULT_LAYER_URL` in `frontend/src/config.ts`) |
 | This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `G4G_Events/FeatureServer/0` |
 | This app: duplicate check | `ARCGIS_CATALOG_URL` (`catalogUrl` in `_config.js`) | The public catalog view `/0` once created (section 2). Until then it defaults to the `_results` view, which only its owner and admins can read; for other submitters the check is skipped |
+| This app: learning (ADR-0007) | `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) | Nothing to set: defaults to `G4G_Feedback/FeatureServer/0` (item `e789be97530c48659365edd049285513`, `scripts/feedback-table/`) |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
 | Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link (above) |
@@ -239,7 +240,8 @@ dashboard still holds the legacy `_form` URL, clear it (the default applies) or 
 ## Deployment order
 
 1. Events table: created (section 3). Share `G4G_Events` with the two groups or the organization. The
-   app already defaults to it.
+   app already defaults to it. Share the `G4G_Feedback` table (ADR-0007, created, private) with the
+   same groups; without access, submitters' corrections are neither saved nor used.
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
    **Done**: published and checked.
 3. Create the `_form` and catalog views (section 2). **`_form` done** (created by Survey123, matches);

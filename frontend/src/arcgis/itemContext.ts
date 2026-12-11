@@ -5,6 +5,8 @@ import {
 
 export interface ArcgisPrep {
   itemId: string;
+  /** ArcGIS item type, e.g. "Dashboard" (ranks past corrections). */
+  itemType: string | null;
   /** Gathered in the browser because the item is not public; posted to /api/extract. */
   bundle: ArcgisBundle | null;
   thumbnailUrl: string | null;
@@ -41,6 +43,7 @@ export async function prepareArcgis(url: string, token?: string): Promise<Arcgis
     if (!item?.error) {
       return {
         itemId: ref.itemId,
+        itemType: typeof item?.type === 'string' ? item.type : null,
         bundle: null,
         thumbnailUrl: thumbnailUrlFor({ ...ref, thumbnail: item?.thumbnail ?? null }),
         thumbnailNeedsToken: false,
@@ -51,6 +54,7 @@ export async function prepareArcgis(url: string, token?: string): Promise<Arcgis
     if (result.status !== 'ok') return null;
     return {
       itemId: ref.itemId,
+      itemType: result.bundle.type ?? null,
       bundle: fitBundle(result.bundle),
       thumbnailUrl: thumbnailUrlFor(result.bundle),
       thumbnailNeedsToken: true,

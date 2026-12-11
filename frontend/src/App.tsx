@@ -5,6 +5,8 @@ import { fetchItemThumbnail, prepareArcgis } from './arcgis/itemContext';
 import { eventsConfigured, listEvents } from './arcgis/events';
 import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
+import { feedbackFor, loadFeedback, saveFeedback } from './arcgis/feedback';
+import { MIN_EXPLANATION, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
 import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
@@ -13,7 +15,7 @@ import {
 } from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { validateDraft, type DraftIssue } from '@shared/validate';
-import { ReviewForm, type EventList, type EventMode } from './components/ReviewForm';
+import { ReviewForm, type EventList, type EventMode, type LearnState } from './components/ReviewForm';
 import { RelatedResources } from './components/RelatedResources';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
@@ -48,6 +50,12 @@ export default function App() {
   const [relatedAck, setRelatedAck] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // "Learn from my changes" (ADR-0007): the AI's draft as returned, and the submitter's opt-in.
+  const [aiDraft, setAiDraft] = useState<ResourceDraft | null>(null);
+  const [itemType, setItemType] = useState<string | null>(null);
+  const [learn, setLearn] = useState<LearnState>({ enabled: false, explanation: '' });
+  const [feedbackSaved, setFeedbackSaved] = useState<boolean | null>(null);
+  const changedFields = useMemo(() => (aiDraft ? Object.keys(diffDrafts(aiDraft, draft)) : []), [aiDraft, draft]);
   /** GLIDE number whose hazard and country were last prefilled for a new disaster. */
   const prefilledGlide = useRef<string | null>(null);
   /** Set after a submission so the next duplicate check includes the new record. */
@@ -132,11 +140,17 @@ export default function App() {
         list.unshift({ field: 'glide_number', message: 'Wait for the registered disasters to load.' });
       }
     }
+    if (learn.enabled && learn.explanation.trim().length < MIN_EXPLANATION) {
+      list.push({
+        field: 'learn_explanation',
+        message: 'Explain what the AI should learn from your changes, or untick "Learn from my changes".',
+      });
+    }
     if (needsRelatedAck) {
       list.unshift({ field: 'resource_url', message: 'We already have related resources (listed at the top). Confirm you still want to submit.' });
     }
     return list;
-  }, [draft, thumb, drp, eventMode, eventList, pickedEvent, needsRelatedAck]);
+  }, [draft, thumb, drp, eventMode, eventList, pickedEvent, needsRelatedAck, learn]);
   useEffect(() => {
     getCurrentUser()
       .then(async (currentUser) => {
@@ -146,6 +160,7 @@ export default function App() {
       .then((currentUser) => {
         setUser(currentUser);
         setPhase('entry');
+        void loadFeedback(); // warm the past-corrections cache before the first scan
       })
       .catch((signInError: unknown) => {
         setError(signInError instanceof Error ? signInError.message : 'ArcGIS sign-in failed.');
@@ -174,12 +189,17 @@ export default function App() {
       // ArcGIS item thumbnails beat a page screenshot; ScreenshotOne is only the fallback.
       const prep = await prepareArcgis(url, user?.token);
       const token = prep?.thumbnailNeedsToken ? user?.token : undefined;
+      // A few relevant past corrections (no usernames) teach the model; none when the table is unreadable.
+      const feedback = await feedbackFor(url, prep?.itemType ?? null);
       const [res, itemThumb, early] = await Promise.all([
-        extractDraft(url, prep?.bundle),
+        extractDraft(url, prep?.bundle, feedback),
         prep?.thumbnailUrl ? fetchItemThumbnail(prep.thumbnailUrl, token) : Promise.resolve(null),
         prep ? Promise.resolve(null) : captureScreenshot(url),
       ]);
       setDraft(res.draft);
+      setAiDraft(res.draft);
+      setItemType(res.arcgis?.type ?? prep?.itemType ?? null);
+      setLearn({ enabled: false, explanation: '' });
       setScanned({ url: res.draft.resource_url || url, name: res.draft.resource_name, organization: res.draft.organization });
       setShowErrors(false);
       let image = itemThumb;
@@ -216,6 +236,13 @@ export default function App() {
     try {
       const r = await submitResource(draft, thumb, { newEvent: drp && eventMode === 'new' });
       catalogStale.current = true;
+      // Feedback is saved only after the resource is written, and never fails the submission.
+      setFeedbackSaved(learn.enabled && aiDraft
+        ? await saveFeedback({
+          aiDraft, finalDraft: draft, explanation: learn.explanation, url, itemType,
+          globalId: r.globalId, objectId: r.objectId,
+        })
+        : null);
       setResult(r);
       setPhase('done');
     } catch (err: any) {
@@ -231,6 +258,7 @@ export default function App() {
     setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
     prefilledGlide.current = null;
     setScanned(null); setRelatedAck(false); setCatalog({ status: 'idle' });
+    setAiDraft(null); setItemType(null); setLearn({ enabled: false, explanation: '' }); setFeedbackSaved(null);
   }
 
   return (
@@ -337,6 +365,7 @@ export default function App() {
               eventsConfigured={eventsConfigured()} eventMode={eventMode} onEventMode={handleEventMode}
               eventList={eventList} pickedEvent={pickedEvent} onPickEvent={(ev) => pickEvent(ev)}
               eventNotice={eventNotice} eventDuplicate={eventDuplicate}
+              learn={learn} onLearn={(patch) => setLearn((l) => ({ ...l, ...patch }))} changedFields={changedFields}
               issues={issues} showErrors={showErrors}
               onSubmit={handleSubmit} submitting={submitting} />
           </div>
@@ -358,6 +387,12 @@ export default function App() {
               <span className="oid">{result.eventReused}</span> was already registered, so the resource uses that
               disaster instead of creating it twice.
             </p>
+          )}
+          {feedbackSaved === true && (
+            <p className="sub">Thanks — your corrections were saved and will guide future drafts.</p>
+          )}
+          {feedbackSaved === false && (
+            <p className="sub">Your corrections could not be saved for learning; the resource itself was submitted.</p>
           )}
           {result && !result.screenshotAttached && (
             <p className="sub">The thumbnail could not be attached. Ask a catalog administrator to add it.</p>

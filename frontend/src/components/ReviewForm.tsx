@@ -13,6 +13,7 @@ import { eventLabel, withEventHazard, type EventDuplicate, type EventRecord } fr
 import { normalizeGlide } from '@shared/glide';
 import type { DraftIssue } from '@shared/validate';
 import { Combobox, DateField, MultiSelectField, SelectField, TextField, type ComboOption } from './fields';
+import { FEEDBACK_LENGTHS } from '@shared/feedback';
 import { eventOption, hazardLabel } from './comboFilter';
 
 
@@ -52,6 +53,8 @@ const SUBSET_LABELS: Record<string, string> = {
   mission_sector_society: 'Select applicable society sub-sectors',
 };
 
+export interface LearnState { enabled: boolean; explanation: string }
+
 export function ReviewForm(props: {
   draft: ResourceDraft;
   onChange: (patch: Partial<ResourceDraft>) => void;
@@ -67,6 +70,10 @@ export function ReviewForm(props: {
   eventNotice: string | null;
   /** In 'new' mode: a registered disaster the new one would duplicate. */
   eventDuplicate: EventDuplicate | null;
+  /** "Learn from my changes" (ADR-0007): opt-in, its note, and the AI-drafted fields changed so far. */
+  learn: LearnState;
+  onLearn: (patch: Partial<LearnState>) => void;
+  changedFields: string[];
   issues: DraftIssue[];
   showErrors: boolean;
   onSubmit: () => void;
@@ -74,7 +81,7 @@ export function ReviewForm(props: {
 }) {
   const {
     draft: d, onChange, eventsConfigured, eventMode, onEventMode, eventList, pickedEvent, onPickEvent, eventNotice,
-    eventDuplicate, issues, showErrors, onSubmit, submitting,
+    eventDuplicate, learn, onLearn, changedFields, issues, showErrors, onSubmit, submitting,
   } = props;
   const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
     onChange({ [k]: v } as Partial<ResourceDraft>);
@@ -285,6 +292,30 @@ export function ReviewForm(props: {
               hint={forced ? 'Set to Yes automatically for DRP resources.' : undefined} />
           );
         })}
+      </section>
+
+      <section className="form-section learn">
+        <label className="learn-toggle">
+          <input type="checkbox" checked={learn.enabled} onChange={(e) => onLearn({ enabled: e.target.checked })} />
+          <span>
+            <strong>Learn from my changes</strong>
+            <small>Save how you corrected the AI draft so future drafts improve. Optional.</small>
+          </span>
+        </label>
+        {learn.enabled && (
+          <>
+            <p className="help">
+              {changedFields.length
+                ? `You changed ${changedFields.length} AI-drafted field${changedFields.length === 1 ? '' : 's'}: ${changedFields.join(', ')}.`
+                : 'You haven’t changed any AI-drafted field yet. You can still explain what the draft got right or wrong.'}
+            </p>
+            <TextField label="What should the AI learn?" required multiline maxLength={FEEDBACK_LENGTHS.explanation}
+              value={learn.explanation || null} onChange={(v) => onLearn({ explanation: v ?? '' })}
+              placeholder="For example: Only the hazard was wrong; this page is about floods, not earthquakes."
+              hint="If only one thing was really wrong, say so; the AI then learns only from that change."
+              error={err('learn_explanation')} />
+          </>
+        )}
       </section>
 
       {showErrors && issues.length > 0 && (

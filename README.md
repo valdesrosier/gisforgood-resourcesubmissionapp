@@ -33,6 +33,11 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 - After a scan, the app lists **related catalog records** (same or similar link, same section of the
   same website, similar name) and asks the contributor to confirm before submitting. It is a warning,
   not a block.
+- **Learn from my changes** (opt-in, ADR-0007): a submitter can tick a box at the bottom of the review
+  form and explain what the AI got wrong. The correction is saved to the private `G4G_Feedback` table
+  (`scripts/feedback-table/`), and later scans of similar resources (same website, then same ArcGIS item
+  type, then most recent) get a few corrections as prompt guidance. Usernames never reach the model; a
+  feedback failure never blocks a submission.
 - No contact fields: `contact_name` / `contact_email` are removed in v6.
 - Thumbnails are consumed as **feature attachments** by both ExB and Sal.
 
@@ -46,7 +51,7 @@ shared/     canonical domain model (codes, encoders, gates, conditionals, countr
 frontend/   React SPA (auth gate + review form + client-side submit); tests in frontend/tests
 api/        HTTP server and handlers: extract (OpenAI, with ArcGIS item context) + screenshot (ScreenshotOne)
 docs/       ADRs, XLSForm schemas (docs/schema), v6 migration plan
-scripts/    XLSForm and code generators, Events table creation script
+scripts/    XLSForm and code generators, Events and Feedback table scripts, feedback summary
 ```
 
 ## Local dev
@@ -77,7 +82,8 @@ v6 `_form` view), and
 `ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table), and
 `ARCGIS_CATALOG_URL` (the layer the duplicate check reads; set it to the public catalog view `/0` once
 it exists. It defaults to the v6 `_results` view, which only its owner and admins can read, so for other
-submitters the check is skipped). Set a URL only to use a different view or table. These
+submitters the check is skipped), and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
+defaults to the `G4G_Feedback` table). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:

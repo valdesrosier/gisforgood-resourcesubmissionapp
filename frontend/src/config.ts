@@ -7,6 +7,8 @@ interface GCAppsConfiguration {
   eventsUrl: string;
   /** Readable catalog view, layer 0, for the duplicate check after a scan. Falls back to DEFAULT_CATALOG_URL when blank. */
   catalogUrl: string;
+  /** G4G_Feedback hosted table, layer 0 ("Learn from my changes", ADR-0007). Falls back to DEFAULT_FEEDBACK_URL when blank. */
+  feedbackUrl: string;
 }
 
 /** The `_form` view of the published v6 layer (docs/migration-v6.md section 4). Override with ARCGIS_LAYER_URL. */
@@ -25,6 +27,10 @@ export const DEFAULT_EVENTS_URL =
 export const DEFAULT_CATALOG_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0';
 
+/** The G4G_Feedback table created by scripts/feedback-table. Override with ARCGIS_FEEDBACK_URL. */
+export const DEFAULT_FEEDBACK_URL =
+  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_Feedback/FeatureServer/0';
+
 declare global {
   interface Window {
     __GCAPPS_CONFIG__?: GCAppsConfiguration;
@@ -40,4 +46,5 @@ export const configuration: GCAppsConfiguration = {
   layerUrl: provided.layerUrl?.trim() || DEFAULT_LAYER_URL,
   eventsUrl: provided.eventsUrl?.trim() || DEFAULT_EVENTS_URL,
   catalogUrl: provided.catalogUrl?.trim() || DEFAULT_CATALOG_URL,
+  feedbackUrl: provided.feedbackUrl?.trim() || DEFAULT_FEEDBACK_URL,
 };

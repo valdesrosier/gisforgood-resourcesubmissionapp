@@ -17,6 +17,11 @@ import {
   type ArcgisBundle, type FetchJson,
 } from '../../shared/arcgisItem';
 import { RESOURCE_FORMAT } from '../../shared/codes';
+import { registrableDomain } from '../../shared/duplicates';
+import { feedbackGuidance, rankFeedback, sanitizeFeedback } from '../../shared/feedback';
+
+/** Past corrections added to one prompt (ADR-0007). */
+export const FEEDBACK_IN_PROMPT = 4;
 
 /** Deterministic fallbacks from ArcGIS item metadata where the model left a field empty. */
 export function applyItemDefaults(draft: ResourceDraft, bundle: ArcgisBundle): void {
@@ -139,6 +144,9 @@ Return one JSON object matching the schema. Rules:
   - capabilities, sptl_analytics_broad_type and data_type come from the item type, the app content, and the maps and layers it uses (e.g. a dashboard of live incident layers implies real_time and mapping; a hazard-zone lookup implies understanding_where).
   - hazards, sectors and use cases come from the titles, text and layer names of the app and the items it uses.
   - publication_yr: a date stated in the description, else the item's last-modified date.
+- Past corrections: a "PAST CORRECTIONS BY SUBMITTERS" block may list how submitters corrected earlier drafts, most relevant first. Use them to avoid repeating the same mistakes:
+  - The submitter's note is authoritative. When it says only some things were wrong (for example "only the hazard was wrong"), learn only from those fields and do not generalize the other changes in that correction.
+  - Apply a lesson only where the current resource is comparable (same website, same ArcGIS item type, or the same kind of content). The current page and item context still decide every value; never copy values that the current resource doesn't support.
 
 ## Vocabulary (code: label (definition))
 ${vocabularyBlock()}`;
@@ -205,6 +213,12 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
   }
   const text = pageResult ?? '';
   const itemContext = arcgis.bundle ? buildItemContext(arcgis.bundle) : null;
+  // Past corrections come from the browser (the table is private and the API holds no ArcGIS
+  // credential); they are rebuilt from whitelisted fields, re-ranked here with the actual item type,
+  // and capped in number and size.
+  const target = { domain: registrableDomain(url), itemType: arcgis.bundle?.type ?? null };
+  const learned = rankFeedback(sanitizeFeedback(req.body?.feedback), target, FEEDBACK_IN_PROMPT);
+  const guidance = feedbackGuidance(learned, target);
   // ArcGIS app shells carry little page text, so give the item context the larger share.
   const pageText = itemContext ? text.slice(0, 8000) : text;
 
@@ -239,6 +253,7 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
           content: [
             `URL: ${url}`,
             itemContext,
+            guidance,
             `PAGE TEXT:\n${pageText || '(no readable page text)'}`,
           ].filter(Boolean).join('\n\n'),
         },
@@ -258,6 +273,8 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
       status: 200,
       body: {
         draft,
+        /** Past corrections included in the prompt. */
+        learnedFrom: guidance?.match(/^Correction \d+/gm)?.length ?? 0,
         arcgis: bundle || arcgis.notPublic
           ? {
               itemId: bundle?.itemId ?? null,

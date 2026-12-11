@@ -4,4 +4,5 @@ window.__GCAPPS_CONFIG__ = {
   layerUrl: '',
   eventsUrl: '',
   catalogUrl: '',
+  feedbackUrl: '',
 };
