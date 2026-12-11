@@ -3,8 +3,9 @@
 Schema v6 (`docs/schema/G4G v6.xlsx`) is the first published version of the new catalog schema. It is
 published as a **fresh survey, which creates a new hosted feature layer** ([ADR-0006](adr/0006-fresh-v6-layer.md)).
 The plan is v6-first: publish, create the views, set up Events and switch the app. Retrofitting the
-legacy data is a separate, later step (section 5). **Nothing here has been run against live data**,
-except the Events table (section 3). Follow [Deployment order](#deployment-order).
+legacy data is a separate, later step (section 5). The v6 survey and layer are **published** (section 1)
+and the Events table exists (section 3); the rest has not been run against live data.
+Follow [Deployment order](#deployment-order).
 
 Terminology:
 - **v6**: the schema this app and the XLSForm implement.
@@ -49,6 +50,32 @@ Check after publishing, read-only:
 
 Keep the source layer **private**. Consumers use the two views.
 
+**Published** (owner `vdesrosier_esriaiddev`, Survey123 Connect 26.2.3). Survey123 named the items
+"GIS4Good Resource Submission", not the `form_title` "GIS for Good Resource Submission"; rename the
+items in ArcGIS Online if wanted (the app uses URLs, not titles).
+
+| Item | Item ID | URL | Access |
+|---|---|---|---|
+| Survey (Form) | `2e375c7d13204031887c5915a8b92f19` | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` | private |
+| Source layer | `ec57d39d39c64e7caa66745c9dad64ac` | `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667/FeatureServer/0` | private |
+| `_form` view | `fcf8cef6f6834351895fe06c419c15fb` | `…/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` | private |
+| `_results` view | `a96a4cd770fd4fd2bd16a9ea9c418b8e` | `…/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0` | private |
+| Web map | `00b0a98ba39f40c49af67e403b1d7ef6` | | private |
+
+Post-publish check (read-only):
+- Point geometry, WGS84, attachments on, editor tracking on (`CreationDate`, `Creator`, `EditDate`,
+  `Editor`). 0 records.
+- Every field length matches the form and `FIELD_LENGTHS`, including `event_start_date` and
+  `publication_yr` as date fields.
+- Every coded-value domain (`resource_type`, `drp_YN`, `event_hzrd_type`, the 258 `region_country`
+  labels, `topic_relevance`, `generic_yn`, `priority`, hub visibility and `status`) matches the app's
+  code lists.
+- Every field the app writes exists on the layer.
+- **Extra fields:** the two note questions `evt_found_note` and `evt_new_note` became empty 255-character
+  string fields. They are harmless (always blank, the app never writes them). The XLSForm now sets
+  `bind::esri:fieldType` to `null` on both, so a fresh publish won't create them. Republishing over this
+  layer won't delete them, so ignore or hide them in the catalog view.
+
 ## 2. Views on the new layer
 
 | View | Capabilities | Fields | Sharing |
@@ -56,10 +83,17 @@ Keep the source layer **private**. Consumers use the two views.
 | `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields | Everyone, plus "GIS for Good Shared" (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`), as for the legacy `_form` view |
 | Catalog (public) | **Query only** | All v6 fields and attachments. Leave out `Creator` and `Editor` (usernames) | Everyone, plus the groups Experience Builder and Sal use |
 
-- If Survey123 already created a `_form` view when you set the survey's sharing options, reuse it. Check
-  its capabilities match the table.
-- Otherwise, create it from the layer item ("Create view layer"). Set the survey's submission URL to the
-  view: XLSForm `settings` → `submission_url`, then republish.
+- **Status.** Survey123 created the `_form` view (item `fcf8cef6f6834351895fe06c419c15fb`). It already
+  matches the table: capabilities `Create,Editing` (no Query, Update or Delete),
+  `enableNullGeometry: false`, point geometry, attachments. It is still private, so only its owner can
+  submit; share it at go-live. The app defaults to it.
+- Survey123 also created a `_results` view (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`, Query and
+  Extract, private). It isn't the catalog view: Survey123 manages it for survey results, it exposes
+  `Creator` / `Editor`, and it allows Extract. **The catalog view still needs creating**
+  ("Create view layer" on the source layer item): Query only, hide `Creator`, `Editor`,
+  `evt_found_note` and `evt_new_note`, then share as in the table.
+- If a future survey has no `_form` view, create it from the layer item ("Create view layer") and set
+  the survey's submission URL to the view: XLSForm `settings` → `submission_url`, then republish.
 - The app's best-effort `thumbnailURL` patch is an update. On a Create-only view it is skipped. The
   attachment itself is the thumbnail ExB and Sal read.
 - v6 has no contact fields, so neither view exposes contact details.
@@ -112,21 +146,22 @@ The app always adds the Events row before writing the resource.
 
 ## 4. Point the app and consumers at v6
 
-The new URLs and item IDs exist only after publishing. Record them here.
+The v6 URLs and item IDs (section 1):
 
 | Consumer | Setting | New value |
 |---|---|---|
-| This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | v6 `_form` view `/0` |
+| This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | Nothing to set: defaults to the `_form` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` (`gcapps.json` default and `DEFAULT_LAYER_URL` in `frontend/src/config.ts`) |
 | This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `G4G_Events/FeatureServer/0` |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
-| Survey123 | Survey share link (`survey123.arcgis.com/share/<form item id>`) | v6 survey |
-| Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link |
-| Experience Builder | Data source (Data panel → replace data source); every list, filter, query and search widget on it; popups | v6 catalog view item |
-| Sal ("Ask Sal") | Catalog layer URL and item ID, field list, attachment URL base | v6 catalog view `/0` |
-| Web maps and dashboards | Any map or dashboard that shows the catalog | v6 catalog view item |
-| Webhooks and automations | Survey123 webhook or Power Automate flow (for example the Events sync, section 3) | v6 survey |
+| Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
+| Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link (above) |
+| Experience Builder | Data source (Data panel → replace data source); every list, filter, query and search widget on it; popups | v6 catalog view item (not created yet, section 2) |
+| Sal ("Ask Sal") | Catalog layer URL and item ID, field list, attachment URL base | v6 catalog view `/0` (not created yet) |
+| Web maps and dashboards | Any map or dashboard that shows the catalog | v6 catalog view item (not created yet) |
+| Webhooks and automations | Survey123 webhook or Power Automate flow (for example the Events sync, section 3) | v6 survey `2e375c7d13204031887c5915a8b92f19` |
 
-The app writes v6 fields only, so `ARCGIS_LAYER_URL` must point at the v6 `_form` view.
+The app writes v6 fields only, so `ARCGIS_LAYER_URL` must point at the v6 `_form` view. If the
+dashboard still holds the legacy `_form` URL, clear it (the default applies) or set it to the v6 URL.
 
 ### Experience Builder and Sal filters
 
@@ -152,12 +187,15 @@ The app writes v6 fields only, so `ARCGIS_LAYER_URL` must point at the v6 `_form
 1. Events table: created (section 3). Share `G4G_Events` with the two groups or the organization. The
    app already defaults to it.
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
-3. Create the `_form` and catalog views (section 2).
+   **Done**: published and checked.
+3. Create the `_form` and catalog views (section 2). **`_form` done** (created by Survey123, matches);
+   the catalog view is still to create.
 4. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of
    the app if possible (section 4).
 5. **Go live:**
    - Share the v6 survey and the `_form` view (section 2).
-   - Set `ARCGIS_LAYER_URL` to the v6 `_form` view and deploy the v6 app.
+   - Deploy the v6 app. It writes to the v6 `_form` view by default; clear any legacy
+     `ARCGIS_LAYER_URL` in the dashboard.
    - Switch Experience Builder, Sal and the survey links (section 4).
 6. **Later:** retrofit the legacy data when its export is supplied (section 5).
 
@@ -314,4 +352,5 @@ Then:
 - Legacy mission sector records with no values (8, including 2 `none`): generic `yes`, or review?
 - The use-case and health/conservation mappings above are proposals to review with the catalog owner.
 - Survey123 new events: webhook or periodic admin sync?
-- Who owns the v6 survey and layer? The Events table is owned by `vdesrosier_esriaiddev`.
+- The v6 survey, layer and Events table are owned by `vdesrosier_esriaiddev`. Transfer them to a
+  shared admin account before go-live?

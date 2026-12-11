@@ -13,10 +13,11 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 
 ## Layer facts
 
-- **v6 layer:** published from the v6 XLSForm as a new survey. The source layer is private; record its
-  URLs and item IDs in `docs/migration-v6.md` section 4 once published.
-  - **Write target:** the `_form` view `/0`, Create only, geometry required, no anonymous Query
-    (`ARCGIS_LAYER_URL`).
+- **v6 layer:** "GIS4Good Resource Submission" (item `ec57d39d39c64e7caa66745c9dad64ac`), published from
+  the v6 XLSForm as a new survey. The source layer is private. URLs and item IDs are in
+  `docs/migration-v6.md` section 4.
+  - **Write target:** the `_form` view `/0` (item `fcf8cef6f6834351895fe06c419c15fb`), Create only,
+    geometry required, no anonymous Query (`ARCGIS_LAYER_URL`, which defaults to it).
   - **Public catalog view** (read surface for ExB and the "Ask Sal" chat shell): Query only.
 - Text field lengths come from the XLSForm (`bind::esri:fieldLength`). The app checks them before
   writing (`FIELD_LENGTHS`).
@@ -57,9 +58,10 @@ HOST=127.0.0.1 PORT=3000 node api/dist/api/server.js
 ## Configuration
 
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
-`ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`), and
-`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table, so set it only to
-use a different table). These
+`ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`; defaults to the
+v6 `_form` view), and
+`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table). Set either URL only
+to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:

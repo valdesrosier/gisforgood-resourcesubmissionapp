@@ -23,6 +23,9 @@ ArcGIS Online can't lengthen a field in place.
   `docs/migration-v6.md` section 5, without adding fields to the schema.
 
 ## Consequences
+- Published: source layer item `ec57d39d39c64e7caa66745c9dad64ac`, `_form` view item
+  `fcf8cef6f6834351895fe06c419c15fb` (the app's default write target). See `docs/migration-v6.md`
+  section 1.
 - No field surgery on a live layer. Until go-live, the new layer can be republished freely.
 - Every consumer switches URLs and item IDs at go-live: the app, the Survey123 links, Experience
   Builder and Sal.
