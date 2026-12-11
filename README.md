@@ -2,21 +2,43 @@
 
 Internal staff paste a resource URL; the app auto-drafts the catalog form fields from the page,
 the user reviews/edits, then submits **directly to the ArcGIS hosted feature layer** that backs the
-existing Survey123 form. This replaces the data-entry UX only — the schema is unchanged.
+"GIS for Good Resource Submission" Survey123 form. The app follows catalog schema **v6**
+(`docs/schema/G4G v6.xlsx`), published as a fresh survey and layer; see `docs/migration-v6.md` and
+ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 
 - **Front end:** React 18 + Vite + TypeScript. ArcGIS OAuth 2.0 sign-in gate (`@arcgis/core`,
   `OAuthInfo` + `IdentityManager`). No map. Writes are **client-side** with the signed-in user's token.
 - **Backend:** Node 20 service (`/api/extract`, `/api/screenshot`) — no ArcGIS credentials.
 - **Hosting:** GC Apps service App, with same-origin SPA and `/api/*` routes.
 
-## Layer facts (verified against the live service)
+## Layer facts
 
-- **Write target (submission view):**
-  `…/service_d9e8f948b8464845a273e610041bcd4e_form/FeatureServer/0` — `Create,Editing`, geometry
-  required (`enableNullGeometry:false`), **no anonymous Query**.
-- **Public catalog view (read surface for ExB + the "Ask Sal" chat shell):**
-  `…/service_d9e8f948b8464845a273e610041bcd4e/FeatureServer/0` (no `_form`) — anonymous query allowed.
+- **v6 layer:** "GIS4Good Resource Submission" (item `ec57d39d39c64e7caa66745c9dad64ac`), published from
+  the v6 XLSForm as a new survey. The source layer is private. URLs and item IDs are in
+  `docs/migration-v6.md` section 4.
+  - **Write target:** the `_form` view `/0` (item `fcf8cef6f6834351895fe06c419c15fb`), Create only,
+    geometry required, no anonymous Query (`ARCGIS_LAYER_URL`, which defaults to it).
+  - **Public catalog view** (read surface for ExB and the "Ask Sal" chat shell): Query only.
+- Text field lengths come from the XLSForm (`bind::esri:fieldLength`). The app checks them before
+  writing (`FIELD_LENGTHS`).
 - Multi-selects are stored as **comma-joined codes, no spaces** (e.g. `sdg_1,sdg_11`).
+- **Generic = blank values plus a stored gate** (`use_case_generic`, `mission_sector_generic`,
+  `hzrd_rlvnce`, `drm_rlvnce`); see ADR-0004.
+- `region_country` stores the **label** (country name or region value); geometry is its centroid
+  (ADR-0002).
+- DRP resources carry denormalized event fields (name, hazard, optional **GLIDE number**, start date,
+  description); events live in a separate **Events table** keyed by GlobalID (ADR-0005, created by
+  `scripts/events-table/`). The GLIDE number is optional and never registered twice; the app checks
+  before adding an event.
+- After a scan, the app lists **related catalog records** (same or similar link, same section of the
+  same website, similar name) and asks the contributor to confirm before submitting. It is a warning,
+  not a block.
+- **Learn from my changes** (opt-in, ADR-0007): a submitter can tick a box at the bottom of the review
+  form and explain what the AI got wrong. The correction is saved to the private `G4G_AIFeedback` table
+  (`scripts/feedback-table/`), and later scans of similar resources (same website, then same ArcGIS item
+  type, then most recent) get a few corrections as prompt guidance. Usernames never reach the model; a
+  feedback failure never blocks a submission.
+- No contact fields: `contact_name` / `contact_email` are removed in v6.
 - Thumbnails are consumed as **feature attachments** by both ExB and Sal.
 
 See `CONTEXT.md` (glossary) and `docs/adr/` (decisions).
@@ -24,10 +46,12 @@ See `CONTEXT.md` (glossary) and `docs/adr/` (decisions).
 ## Structure
 
 ```
-shared/     canonical domain model (codes, encoders, gates, conditionals, countries, validation)
-frontend/   React SPA (auth gate + review form + client-side submit)
-api/        HTTP server and handlers: extract (OpenAI) + screenshot (ScreenshotOne)
-docs/adr/   architecture decision records
+shared/     canonical domain model (codes, encoders, gates, conditionals, countries, GLIDE, validation)
+            *.generated.ts come from docs/schema/G4G v6.xlsx via scripts/gen_codes.py
+frontend/   React SPA (auth gate + review form + client-side submit); tests in frontend/tests
+api/        HTTP server and handlers: extract (OpenAI, with ArcGIS item context) + screenshot (ScreenshotOne)
+docs/       ADRs, XLSForm schemas (docs/schema), v6 migration plan
+scripts/    XLSForm and code generators, Events and Feedback table scripts, feedback summary
 ```
 
 ## Local dev
@@ -35,32 +59,82 @@ docs/adr/   architecture decision records
 ```bash
 # frontend
 cd frontend && npm install && npm run dev
+# tests (shared logic)
+cd frontend && npm test
 # production-shaped service (after building frontend and api)
 HOST=127.0.0.1 PORT=3000 node api/dist/api/server.js
+```
+
+To test sign-in and real submissions locally, copy `frontend/dist` to `api/dist/public`, put the backend
+secrets (`OPENAI_API_KEY`, `AZURE_OPENAI_*`, `SCREENSHOTONE_*`) in the gitignored `.env.local` at the
+repository root, and serve on a port registered as an OAuth redirect URI (`http://localhost:7071`):
+
+```bash
+HOST=127.0.0.1 PORT=7071 ARCGIS_CLIENT_ID=<client id> ARCGIS_PORTAL_URL=https://esriaiddev.maps.arcgis.com \
+  node --env-file-if-exists=.env.local api/dist/api/server.js
 ```
 
 ## Configuration
 
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
-`ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, and `ARCGIS_LAYER_URL` (the `_form` view `/0`). These
+`ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`; defaults to the
+v6 `_form` view), and
+`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `DRP_Events` table), and
+`ARCGIS_CATALOG_URL` (the layer the duplicate check reads; set it to the public catalog view `/0` once
+it exists. It defaults to the v6 `_results` view, which only its owner and admins can read, so for other
+submitters the check is skipped), and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
+defaults to the `G4G_AIFeedback` table). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:
-`OPENAI_API_KEY`, `OPENAI_MODEL`, `SCREENSHOTONE_ACCESS_KEY`, `SCREENSHOTONE_SIGNING_SECRET` (optional),
-`CONTACT_FALLBACK_NAME`/`CONTACT_FALLBACK_EMAIL` (optional; blank by default).
+`OPENAI_API_KEY`, `OPENAI_MODEL`, `SCREENSHOTONE_ACCESS_KEY`, `SCREENSHOTONE_SIGNING_SECRET` (optional).
 
-The `/extract` function targets the **OpenAI platform** by default. For a native **Azure OpenAI**
-resource, set `AZURE_OPENAI_ENDPOINT` (for example, `https://<resource>.openai.azure.com`),
-`AZURE_OPENAI_DEPLOYMENT`, and `AZURE_OPENAI_API_VERSION` (defaults to `2024-10-21`). For an
-OpenAI-compatible gateway, set `AZURE_OPENAI_ENDPOINT` to its API base URL or full chat-completions URL
-(for example, `https://<gateway>/openai/v1` or `https://<gateway>/openai/v1/chat/completions`); requests
-use the `api-key` header and `OPENAI_MODEL`. In either mode, `OPENAI_API_KEY` carries the provider key.
+The `/extract` function targets the **OpenAI platform** by default. For **Azure OpenAI**, either a
+native resource or an Azure API Management (APIM) gateway in front of one, set `AZURE_OPENAI_ENDPOINT`
+(for example, `https://<resource>.openai.azure.com` or
+`https://ist-apim-aoai.azure-api.net/load-balancing/gpt-5.2`), `AZURE_OPENAI_DEPLOYMENT` (for example,
+`gpt-5.2`), and `AZURE_OPENAI_API_VERSION` (defaults to `2024-10-21`). Requests go to
+`{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=...` with the `api-key` header,
+which carries the APIM subscription key for a gateway. For an OpenAI-compatible gateway, set
+`AZURE_OPENAI_ENDPOINT` to a base URL ending in `/v1` or a full chat-completions URL (for example,
+`https://<gateway>/openai/v1` or `https://<gateway>/openai/v1/chat/completions`); requests then use
+the `api-key` header and `OPENAI_MODEL`, with no api-version. In every mode, `OPENAI_API_KEY` carries
+the provider key. The routing rule is in `api/extract/llmTarget.ts`.
 
 The GitHub workflow builds the complete Artifact and deploys it with `apfister/gc-apps-deploy@v1`.
 After the first Deployment, enter browser/backend settings and write-only secrets in the GC Apps Dashboard.
 
+## ArcGIS items (Dashboards, Experience Builder, StoryMaps, Instant Apps, Hub)
+
+ArcGIS apps are JavaScript shells whose HTML holds almost no text, so extraction also reads the item from
+the ArcGIS sharing REST API (`shared/arcgisItem.ts`):
+
+- **Recognized URLs:** ArcGIS Online item and app URLs on `www.arcgis.com`, `<org>.maps.arcgis.com`,
+  `storymaps.arcgis.com`, `experience.arcgis.com` and Hub hosts, for example `/apps/dashboards/<id>`
+  (and `#/<id>`), `/experience/<id>`, `/apps/experiencebuilder/experience/?id=`, `/stories/<id>`,
+  `/collections/<id>`, `/apps/instant/*?appid=`, `/apps/webappviewer/?id=`, `/apps/mapviewer/?webmap=`,
+  `/apps/View/index.html?appid=`, `/home/item.html?id=`, `/home/webmap/viewer.html?webmap=`, and Hub
+  `/datasets|maps|apps|documents/<id>` paths. A Hub site home page, including one on a custom domain, is
+  resolved to its site item through the Hub domain registry (`hub.arcgis.com/utilities/domains/<host>`).
+- **What is read:** the item (title, type, summary, description, tags, credits, license, dates, owner,
+  thumbnail); for app and map types, the display text in `/data` (widget, page and section titles and
+  text, StoryMap text blocks); and, one level deep, up to 6 referenced items (maps, layers, embedded apps)
+  with the layer titles of up to 3 web maps. This becomes an "ArcGIS item context" block in the prompt;
+  `resource_format` always includes the format implied by the item type, and an empty `publication_yr`
+  falls back to the item's last-modified date.
+- **Access:** the API reads **public** items anonymously, only over https and only from `*.arcgis.com`
+  sharing and Hub-registry URLs (the same SSRF, size and timeout limits apply). For **non-public** items,
+  the browser reads them with the signed-in user's token (sent only to `*.arcgis.com`, in the
+  `X-Esri-Authorization` header) and posts the compact item context to `/api/extract`. The token never
+  reaches the API.
+- **Thumbnail:** the item thumbnail is preferred; ScreenshotOne is the fallback.
+- **Not covered:** ArcGIS Enterprise portals on custom domains, `arcg.is` short links, and items in
+  organizations whose subscription is disabled. These fall back to page text only.
+
 ## Setup reminders
 
 - Register the deployed app URL as the **OAuth redirect URI** on the OAuth app item.
-- Ensure the `_form` layer has **Create** for org users and is shared to the contributor group; keep
-  public access **view-only**.
+- Share the v6 `_form` view (**Create only**) with Everyone, plus "GIS for Good Shared" and
+  "GIS For Good Resources". Keep the source layer private, and the catalog view **Query only**.
+- Share the Events table (Create, Query, Update) the same way as the `_form` view: the
+  "GIS for Good Shared" and "GIS For Good Resources" groups, or the whole organization.

@@ -1,48 +1,51 @@
 /**
- * JSON Schema for OpenAI Structured Outputs. Controlled-vocab fields are typed as enums (or
- * arrays of enums) so the model cannot emit an off-list code; free text is nullable. The
- * Function re-validates every code server-side regardless (validate.ts).
+ * JSON Schema for OpenAI Structured Outputs. Controlled-vocab fields are enums (or arrays of
+ * enums) so the model cannot emit an off-list code; free text is nullable. The Function
+ * re-validates every code server-side regardless (validate.ts).
  *
- * Note: with `strict: true`, every property must be listed in `required`; use `null` for
- * "not found". Multi-selects are arrays (joined to comma strings only at write time).
+ * With `strict: true`, every property must be listed in `required`; use `null` for "not found".
+ * Fields the contributor must decide (DRP yes/no, event details, priority, hub visibility) are
+ * not extracted.
  */
 import {
-  RESOURCE_TYPE, SERVICE_TYPE, DATA_TYPE, YES_NO, MISSION_SECTOR_BROAD,
-  MISSION_SECTOR_HUMANITARIAN, DRM_BROAD, RISK_TYPE, PREPAREDNESS_TYPE, RESPONSE_TYPE,
-  RECOVERY_TYPE, HZRD_TYPE, SDG, INFO_MGMNT_PHASE, SPTL_ANALYTICS_BROAD, DEV_PRGRM_CYCLE,
-  CAPABILITIES,
+  CAPABILITIES, DRM_PHASE, GENERIC_YN, HZRD_TYPE, INFO_MGMNT_PHASE, MISSION_SECTOR_BROAD,
+  MISSION_SECTOR_SUBSETS, RELEVANCE, RESOURCE_FORMAT, RESOURCE_TYPE, USE_CASE_BROAD, USE_CASE_SUBSETS,
+  YES_NO, codesOf,
 } from './codes';
+import { REGION_COUNTRY } from './countries';
 
 const arr = (codes: readonly string[]) => ({ type: 'array', items: { type: 'string', enum: [...codes] } });
+const one = (codes: readonly string[]) => ({ type: ['string', 'null'], enum: [...codes, null] });
 const nstr = { type: ['string', 'null'] } as const;
 
-const properties = {
+const properties: Record<string, unknown> = {
+  resource_type: one(RESOURCE_TYPE),
   resource_name: nstr,
   resource_url: nstr,
-  short_desc_2000: { type: ['string', 'null'], maxLength: 2000 },
+  glide_number: { ...nstr, description: 'GLIDE number (e.g. EQ-2023-000015-TUR) only if one appears in the page text.' },
+  short_desc_2000: { ...nstr, maxLength: 2000 },
+  resource_format: arr(RESOURCE_FORMAT),
+  keywords: { type: 'array', items: { type: 'string' }, description: '5 to 15 search terms.' },
+  region_country: one(REGION_COUNTRY.map((r) => r.name)),
   organization: nstr,
-  contact_name: nstr,
-  contact_email: nstr,
-  publication_yr: { type: ['integer', 'null'] },
-  resource_type: { type: ['string', 'null'], enum: [...RESOURCE_TYPE, null] },
-  region_country: nstr, // country name or the global value; validated app-side
-  public_YN: { type: ['string', 'null'], enum: [...YES_NO, null] },
-  service_type: { type: ['string', 'null'], enum: [...SERVICE_TYPE, null] },
-  data_type: arr(DATA_TYPE),
+  publication_yr: { ...nstr, description: 'Publication or last-updated date as YYYY-MM-DD, YYYY-MM or YYYY.' },
+  public_YN: one(YES_NO),
+  data_type: arr(codesOf('data_type')),
+  use_case_generic: one(GENERIC_YN),
+  use_case_broad: arr(USE_CASE_BROAD),
+  ...Object.fromEntries(Object.values(USE_CASE_SUBSETS).map(({ field, list }) => [field, arr(codesOf(list))])),
+  mission_sector_generic: one(GENERIC_YN),
   mission_sector_broad_type: arr(MISSION_SECTOR_BROAD),
-  mission_sector_humanitarian: arr(MISSION_SECTOR_HUMANITARIAN),
-  drm_broad_type: arr(DRM_BROAD),
-  risk_type: arr(RISK_TYPE),
-  preparedness_type: arr(PREPAREDNESS_TYPE),
-  response_type: arr(RESPONSE_TYPE),
-  recovery_type: arr(RECOVERY_TYPE),
+  ...Object.fromEntries(Object.values(MISSION_SECTOR_SUBSETS).map(({ field, list }) => [field, arr(codesOf(list))])),
+  hzrd_rlvnce: one(RELEVANCE),
   hzrd_type: arr(HZRD_TYPE),
-  sdg: arr(SDG),
+  drm_rlvnce: one(RELEVANCE),
+  drm_phase: arr(DRM_PHASE),
+  sdg: arr(codesOf('sdgs')),
   info_mgmnt_phase: arr(INFO_MGMNT_PHASE),
-  sptl_analytics_broad_type: arr(SPTL_ANALYTICS_BROAD),
-  dev_prgrm_cycle: arr(DEV_PRGRM_CYCLE),
+  sptl_analytics_broad_type: arr(codesOf('sptl_analytics_broad_type')),
   capabilities: arr(CAPABILITIES),
-} as const;
+};
 
 export const extractionJsonSchema = {
   name: 'resource_draft',

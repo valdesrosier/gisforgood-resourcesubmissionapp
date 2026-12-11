@@ -7,7 +7,8 @@ import screenshot from './screenshot';
 const host = process.env.HOST || '127.0.0.1';
 const port = Number.parseInt(process.env.PORT || '', 10);
 const publicDirectory = resolve(__dirname, '../public');
-const bodyLimit = 64 * 1024;
+// The ArcGIS item context (up to 48 KB) plus a few past corrections (ADR-0007).
+const bodyLimit = 96 * 1024;
 const requestBodyTimeout = 15_000;
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -52,6 +53,9 @@ function sendBrowserConfiguration(response: ServerResponse): void {
     arcgisClientId: process.env.ARCGIS_CLIENT_ID || '',
     portalUrl: process.env.ARCGIS_PORTAL_URL || '',
     layerUrl: process.env.ARCGIS_LAYER_URL || '',
+    eventsUrl: process.env.ARCGIS_EVENTS_URL || '',
+    catalogUrl: process.env.ARCGIS_CATALOG_URL || '',
+    feedbackUrl: process.env.ARCGIS_FEEDBACK_URL || '',
   })};`);
 }
 

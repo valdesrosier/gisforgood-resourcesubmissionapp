@@ -1,15 +1,16 @@
 /**
- * Screenshot preview + manual upload override. A screenshot failure never blocks submission (D6);
- * the contributor can always upload their own image.
+ * Screenshot preview + manual upload override. A thumbnail is required (v6); when the screenshot
+ * fails the contributor uploads their own image (D6).
  */
 export function ThumbnailPanel(props: {
   previewUrl: string | null;
   onUpload: (file: File) => void;
+  error?: string;
 }) {
-  const { previewUrl, onUpload } = props;
+  const { previewUrl, onUpload, error } = props;
   return (
     <div>
-      <h2>Thumbnail</h2>
+      <h2>Thumbnail<span className="req">*</span></h2>
       <p className="sub">This image represents the resource in the catalog.</p>
       {previewUrl ? (
         <img src={previewUrl} alt="thumbnail preview" className="thumb-preview" />
@@ -30,6 +31,7 @@ export function ThumbnailPanel(props: {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); }}
         />
       </div>
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
     </div>
   );
 }

@@ -1,24 +1,24 @@
 /**
- * Conditional visibility rules for the review form. A field/group is shown only when its
- * predicate over the current draft is true. Keep this declarative so the form and the
- * write path agree on what is relevant.
+ * Conditional visibility rules for the review form, mirroring the XLSForm `relevant` column.
+ * A field is shown (and written, and required) only when its predicate is true, so the form,
+ * validateDraft and buildFeature agree on what is relevant.
  */
+import type { MissionSector, UseCaseCluster } from './codes';
 import type { ResourceDraft } from './draft';
 
-export const isInspirationOrOpService = (d: ResourceDraft) =>
+/** region_country is only relevant for inspiration / op_service resources. */
+export const showsRegionCountry = (d: ResourceDraft) =>
   d.resource_type === 'inspiration' || d.resource_type === 'op_service';
 
-export const isOpService = (d: ResourceDraft) => d.resource_type === 'op_service';
+export const isDrp = (d: ResourceDraft) => d.drp_YN === 'yes';
 
-/** op_service `data_type` is only relevant when the service is a data source. */
-export const showsDataType = (d: ResourceDraft) => isOpService(d) && d.service_type === 'data_source';
+export const showsUseCaseBroad = (d: ResourceDraft) => d.use_case_generic === 'no';
+export const showsUseCaseSubset = (d: ResourceDraft, cluster: UseCaseCluster) =>
+  showsUseCaseBroad(d) && (d.use_case_broad ?? []).includes(cluster);
 
-/** A broad-type subset is shown when its parent code is selected in the broad-type field. */
-export const showsMissionSubset = (d: ResourceDraft, sector: string) =>
-  (d.mission_sector_broad_type ?? []).includes(sector);
+export const showsMissionBroad = (d: ResourceDraft) => d.mission_sector_generic === 'no';
+export const showsMissionSubset = (d: ResourceDraft, sector: MissionSector) =>
+  showsMissionBroad(d) && (d.mission_sector_broad_type ?? []).includes(sector);
 
-export const showsDrmSubset = (d: ResourceDraft, workflow: string) =>
-  (d.drm_broad_type ?? []).includes(workflow);
-
-/** region_country is only relevant for inspiration / op_service resources. */
-export const showsRegionCountry = isInspirationOrOpService;
+export const showsHazardTypes = (d: ResourceDraft) => d.hzrd_rlvnce === 'select_own';
+export const showsDrmPhase = (d: ResourceDraft) => d.drm_rlvnce === 'select_own';

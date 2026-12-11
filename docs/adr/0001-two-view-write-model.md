@@ -4,15 +4,14 @@
 Accepted
 
 ## Context
-The hosted feature layer is exposed through (at least) two views over one source:
-- `…_form/FeatureServer/0` — the Survey123 **submission view**: `Create,Editing`, geometry required
-  (`enableNullGeometry:false`), anonymous query disabled.
-- `…/FeatureServer/0` (no `_form`) — the **public catalog view**: anonymous query enabled; consumed by
-  the Experience Builder app and the "Ask Sal" chat shell (which reads feature **attachments** for
-  thumbnails).
+The hosted feature layer is exposed through two endpoints:
+- `…_form/FeatureServer/0`: the Survey123 **submission view**. Capabilities `Create,Editing`, geometry
+  required (`enableNullGeometry:false`), anonymous query disabled.
+- A public **catalog view**: Query only, anonymous query enabled. It is consumed by the Experience
+  Builder app and the "Ask Sal" chat shell, which reads feature **attachments** for thumbnails.
 
-Both views sit over the same underlying data, so a feature created via the submission view (and its
-attachment) appears in the catalog view.
+Both views sit over the same private source layer (ADR-0006), so a feature created via the submission
+view (and its attachment) appears in the catalog view.
 
 ## Decision
 This app **writes only to the `_form` submission view** (via client-side `applyEdits` + `addAttachment`).

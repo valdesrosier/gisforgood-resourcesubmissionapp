@@ -12,12 +12,13 @@
   "settings": [
     {"name": "ARCGIS_CLIENT_ID", "description": "ArcGIS OAuth application client ID", "required": true},
     {"name": "ARCGIS_PORTAL_URL", "description": "ArcGIS organization portal URL", "required": true, "default": "https://esrifederal.maps.arcgis.com"},
-    {"name": "ARCGIS_LAYER_URL", "description": "Survey123 submission Feature Layer URL", "required": true, "default": "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_d9e8f948b8464845a273e610041bcd4e_form/FeatureServer/0"},
+    {"name": "ARCGIS_LAYER_URL", "description": "Submission view URL (layer /0): the _form view on the v6 layer (docs/migration-v6.md section 4). Override only to write to a different view", "required": true, "default": "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0"},
+    {"name": "ARCGIS_EVENTS_URL", "description": "DRP Events hosted table URL (layer /0) for DRP GLIDE lookup and new events. Override only to use a different table", "default": "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/DRP_Events/FeatureServer/0"},
+    {"name": "ARCGIS_CATALOG_URL", "description": "Readable catalog view URL (layer /0) for the duplicate check after a scan. Set it to the public catalog view (docs/migration-v6.md section 2); the default _results view is readable only by its owner and admins", "default": "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0"},
+    {"name": "ARCGIS_FEEDBACK_URL", "description": "G4G AI Feedback hosted table URL (layer /0) for \"Learn from my changes\": opted-in corrections are saved there and fed to later extractions. Override only to use a different table", "default": "https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_AIFeedback/FeatureServer/0"},
     {"name": "OPENAI_MODEL", "description": "OpenAI model", "default": "gpt-4o-mini"},
-    {"name": "AZURE_OPENAI_ENDPOINT", "description": "Native Azure endpoint, or compatible gateway base/full chat-completions URL"},
-    {"name": "AZURE_OPENAI_DEPLOYMENT", "description": "Azure OpenAI deployment"},
-    {"name": "AZURE_OPENAI_API_VERSION", "description": "Azure OpenAI API version", "default": "2024-10-21"},
-    {"name": "CONTACT_FALLBACK_NAME", "description": "Fallback contact name"},
-    {"name": "CONTACT_FALLBACK_EMAIL", "description": "Fallback contact email"}
+    {"name": "AZURE_OPENAI_ENDPOINT", "description": "Native Azure or APIM gateway endpoint (deployment routing), or OpenAI-compatible /v1 base or full chat-completions URL"},
+    {"name": "AZURE_OPENAI_DEPLOYMENT", "description": "Azure OpenAI deployment (also used for APIM gateways)"},
+    {"name": "AZURE_OPENAI_API_VERSION", "description": "Azure OpenAI API version", "default": "2024-10-21"}
   ]
 }
