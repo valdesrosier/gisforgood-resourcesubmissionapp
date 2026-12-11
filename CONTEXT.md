@@ -45,6 +45,15 @@ When code or issues name a concept, use the term as defined here.
 - **Keywords** — free-text search terms proposed by the extraction step and editable in review.
 - **Draft** — the field values proposed by the extraction step before the contributor reviews them.
   Everything a draft proposes is editable; nothing is written until the contributor confirms.
+- **Batch** (bulk import) — up to 50 links pasted or uploaded together. Each link is checked, scanned
+  into a draft and then reviewed and submitted on its own; there is no "approve all" (ADR-0009).
+- **Dead link** — a batch link that doesn't exist (no DNS, 404/410 or a "page not found" page). It is
+  flagged before any AI work. A site that refuses the check (403, 429, 5xx) is not a dead link.
+- **Bot-protected site** — a site whose bot management (Akamai, Cloudflare, AWS WAF…) refuses the
+  server's fetch. The scan reads it through a real browser, and if that is challenged too, the
+  submitter uploads screenshots of the page or pastes its text (ADR-0010).
+- **Legacy record** — a record of the retired "GIS 4 Good" layer, moved to v6 only through the
+  reviewed migration spreadsheet (`scripts/legacy-migration/`).
 
 ## Disaster Response Program
 

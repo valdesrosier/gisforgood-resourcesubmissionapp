@@ -274,9 +274,12 @@ then loaded into the v6 layer with the code mapping below. Rules:
   and user. GlobalIDs can be kept with `edit_features(adds=…, use_global_ids=True)` if the layer
   reports `supportsApplyEditsWithGlobalIds: true`.
 - Add each thumbnail as an attachment with the keyword `thumbnail` (as Survey123 does).
-- Steps: map with the rules below into a CSV, run an LLM pass for new required fields and the
-  **review** rows (reuse `SYSTEM_PROMPT` from `api/extract`), have a person review the CSV, load,
-  then verify counts and attachments read-only.
+- Steps: map with the rules below into a review spreadsheet, run an LLM pass for new required fields and
+  the **review** rows (through the app's `/api/extract`), have a person review the spreadsheet, load,
+  then verify counts and attachments read-only. `scripts/legacy-migration/migrate_legacy.py` does this
+  (`review`, then `load`, which writes only with `--apply` after approval); see its
+  [README](../scripts/legacy-migration/README.md). It can read the legacy layer directly (read-only) or
+  an export.
 - The legacy survey, layer and views are closed and retired separately. This plan doesn't change them.
 
 ### Code mapping (reference)
@@ -398,7 +401,7 @@ Then:
 
 | Field | Rule |
 |---|---|
-| `region_country` | `Relevant to several countries in North America` → `Relevant to several countries in Northern America` (1 record). All other live values exist in v6 |
+| `region_country` | `Relevant to several countries in North America` → `Relevant to several countries in Northern America` (1 record). All other live values exist in v6. 44 records have no `region_country`: LLM pass, **review** |
 | geometry | Country records keep their legacy point. Region records (6, all at 0,0) get the region centroid: Africa → (17.49, 7.45), Northern America → (-100, 48.37), and so on (`docs/schema/media/region_country_centroids.csv`). Global stays at 0,0 |
 | `sdg_rlvnce = all`, `sptl_analytics_rlvnce = all` | No gate in v6. Keep the values (every code, as written by the legacy form), or **review** to blank them. Blank = none applies |
 | `drp_YN` | `no`. **Review** records with `drpHub_visibility = yes` or `hzrd_rlvnce = select_own` for a GLIDE number |

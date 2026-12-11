@@ -8,7 +8,7 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 
 - **Front end:** React 18 + Vite + TypeScript. ArcGIS OAuth 2.0 sign-in gate (`@arcgis/core`,
   `OAuthInfo` + `IdentityManager`). No map. Writes are **client-side** with the signed-in user's token.
-- **Backend:** Node 20 service (`/api/extract`, `/api/screenshot`) — no ArcGIS credentials.
+- **Backend:** Node 20 service (`/api/extract`, `/api/screenshot`, `/api/linkcheck`) — no ArcGIS credentials.
 - **Hosting:** GC Apps service App, with same-origin SPA and `/api/*` routes.
 
 ## Layer facts
@@ -45,6 +45,34 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 - No contact fields: `contact_name` / `contact_email` are removed in v6.
 - Thumbnails are consumed as **feature attachments** by both ExB and Sal.
 
+## Bulk import
+
+Group members can import up to **50 resources** at a time ("Bulk import up to 50 resources" on the
+start screen; ADR-0009). Paste links one per line, or upload the Excel or CSV template
+(`frontend/public/bulk-import-template.*`: `url` required; `name`, `notes`, `drp`, `glide` optional).
+The app drops duplicate links within the batch and checks each link with `/api/linkcheck`, so dead or
+made-up links (common in AI-generated lists) are flagged before any AI work. It also flags links already
+in the catalog (`_results`). It then scans two rows at a time through `/api/extract`. Every row is
+reviewed and submitted one by one in the normal review form; there is no "approve all". The queue is
+kept in the browser (IndexedDB), so a refresh or sign-out doesn't lose a batch. The XLSX reader uses
+`fflate` (no SheetJS).
+
+## Bot-protected pages
+
+Some sites (esri.com and fema.gov on Akamai, ifrc.org on Cloudflare, ReliefWeb and HDX on AWS WAF)
+refuse the server's direct fetch. The link check reports them as **"site blocks automated checks"**, not
+dead. `/api/extract` then reads the page through a real browser (ScreenshotOne `format=markdown`;
+about 9–17 s, one extra render, and challenged renders aren't charged). If the browser is challenged too, the app
+offers two choices (single entry and each bulk row): **"Upload a screenshot of the page"** (up to 4
+PNG/JPG/WebP images, uploaded, dropped or pasted with Ctrl+V; the AI drafts from the images) or **"Paste the
+page text"**. Screenshots are used for that draft only and never stored in the catalog, unless no thumbnail
+was captured and the submitter picks one with "Use as thumbnail". We
+don't solve CAPTCHAs or use proxy unlockers. See ADR-0010.
+
+The one-time migration of the legacy "GIS 4 Good" catalog is a script, not the app page:
+`scripts/legacy-migration/` (read-only review spreadsheet first; the load writes only with `--apply`
+after approval). See its README.
+
 See `CONTEXT.md` (glossary) and `docs/adr/` (decisions).
 
 ## Structure
@@ -53,9 +81,11 @@ See `CONTEXT.md` (glossary) and `docs/adr/` (decisions).
 shared/     canonical domain model (codes, encoders, gates, conditionals, countries, GLIDE, validation)
             *.generated.ts come from docs/schema/G4G v6.xlsx via scripts/gen_codes.py
 frontend/   React SPA (auth gate + review form + client-side submit); tests in frontend/tests
-api/        HTTP server and handlers: extract (OpenAI, with ArcGIS item context) + screenshot (ScreenshotOne)
+api/        HTTP server and handlers: extract (OpenAI, with ArcGIS item context), screenshot (ScreenshotOne),
+            linkcheck (bulk import pre-check)
 docs/       ADRs, XLSForm schemas (docs/schema), v6 migration plan
-scripts/    XLSForm and code generators, Events and Feedback table scripts, feedback summary
+scripts/    XLSForm and code generators, Events and Feedback table scripts, feedback summary,
+            legacy catalog migration (scripts/legacy-migration)
 ```
 
 ## Local dev

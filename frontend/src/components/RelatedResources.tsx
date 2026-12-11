@@ -12,8 +12,10 @@ export function RelatedResources(props: {
   acknowledged: boolean;
   onContinue: () => void;
   onStop: () => void;
+  /** Label for the stop button (bulk import skips the row instead of starting over). */
+  stopLabel?: string;
 }) {
-  const { checking, matches, acknowledged, onContinue, onStop } = props;
+  const { checking, matches, acknowledged, onContinue, onStop, stopLabel } = props;
   if (checking) {
     return (
       <div className="panel related related--checking" role="status">
@@ -55,7 +57,7 @@ export function RelatedResources(props: {
           <p className="related-question">Are you sure you still want to submit?</p>
           <div className="actions related-actions">
             <button type="button" className="btn btn--primary" onClick={onContinue}>Yes, continue with my submission</button>
-            <button type="button" className="btn" onClick={onStop}>Stop, don't submit</button>
+            <button type="button" className="btn" onClick={onStop}>{stopLabel ?? "Stop, don't submit"}</button>
           </div>
         </>
       )}

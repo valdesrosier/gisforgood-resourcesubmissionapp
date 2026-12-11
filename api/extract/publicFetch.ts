@@ -39,6 +39,8 @@ interface PublicResponse {
   ok: boolean;
   status: number;
   location?: string;
+  /** Response headers (lower-case names), for bot-protection detection. */
+  headers: Record<string, string | string[] | undefined>;
   text(): Promise<string>;
 }
 
@@ -109,6 +111,7 @@ function requestPinned(
             ok: status >= 200 && status < 300,
             status,
             location: response.headers.location,
+            headers: response.headers,
             text: async () => body,
           });
         });
