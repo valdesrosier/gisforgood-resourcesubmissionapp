@@ -1,6 +1,7 @@
 import type { ResourceDraft } from '@shared/draft';
 import type { ArcgisBundle } from '@shared/arcgisItem';
 import type { FeedbackExample } from '@shared/feedback';
+import type { LinkCheckResult } from '@shared/linkcheck';
 
 export interface ExtractArcgisInfo {
   itemId: string | null;
@@ -35,6 +36,22 @@ export async function extractDraft(
   if (!res.ok) throw new Error(`extract failed: ${res.status}`);
   const body = await res.json();
   return { draft: body.draft as ResourceDraft, arcgis: body.arcgis ?? null, learnedFrom: Number(body.learnedFrom) || 0 };
+}
+
+/** Call /api/linkcheck (bulk import pre-check). A network failure is reported as unreachable, never thrown. */
+export async function checkLink(url: string): Promise<LinkCheckResult> {
+  try {
+    const res = await fetch('/api/linkcheck', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    if (res.status === 400) return { verdict: 'invalid', status: null, reason: 'Not a valid http(s) web address.', title: null };
+    if (!res.ok) return { verdict: 'unreachable', status: null, reason: `The link check failed (HTTP ${res.status}).`, title: null };
+    return (await res.json()) as LinkCheckResult;
+  } catch {
+    return { verdict: 'unreachable', status: null, reason: 'The link check could not run.', title: null };
+  }
 }
 
 export interface ScreenshotResponse {

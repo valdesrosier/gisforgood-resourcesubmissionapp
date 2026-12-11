@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, resolve, sep } from 'node:path';
 import extract from './extract';
 import screenshot from './screenshot';
+import linkcheck from './linkcheck';
 
 const host = process.env.HOST || '127.0.0.1';
 const port = Number.parseInt(process.env.PORT || '', 10);
@@ -163,6 +164,8 @@ const server = createServer(async (request, response) => {
       await invoke(extract, request, response);
     } else if (pathname === '/api/screenshot') {
       await invoke(screenshot, request, response);
+    } else if (pathname === '/api/linkcheck') {
+      await invoke(linkcheck, request, response);
     } else {
       serveStatic(request, response, pathname);
     }

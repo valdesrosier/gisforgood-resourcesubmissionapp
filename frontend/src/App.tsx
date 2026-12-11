@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgisAuth';
-import { extractDraft, captureScreenshot } from './api/client';
-import { fetchItemThumbnail, prepareArcgis } from './arcgis/itemContext';
 import { eventsConfigured, listEvents } from './arcgis/events';
 import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
-import { feedbackFor, loadFeedback, saveFeedback } from './arcgis/feedback';
+import { loadFeedback, saveFeedback } from './arcgis/feedback';
+import { scanResource } from './bulk/scan';
+import { useBulkQueue } from './bulk/useBulkQueue';
 import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
+import { draftForReview, nextReviewable, type BulkRow } from '@shared/bulk';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
 import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
 import {
@@ -15,22 +16,16 @@ import {
 } from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { validateDraft, type DraftIssue } from '@shared/validate';
+import { BulkImport } from './components/BulkImport';
 import { ReviewForm, type EventList, type EventMode, type LearnState } from './components/ReviewForm';
 import { RelatedResources } from './components/RelatedResources';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
-type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done';
+type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done' | 'bulk';
 
 const EVENT_FIELDS: readonly string[] = ['glide_number', 'event_hzrd_type', 'event_name', 'event_start_date', 'event_desc'];
 
 type CatalogState = { status: 'idle' | 'loading' | 'unavailable' } | { status: 'ready'; records: CatalogRecord[] };
-
-function base64ToBlob(b64: string, contentType: string): Blob {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type: contentType });
-}
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>('loading');
@@ -60,6 +55,12 @@ export default function App() {
   const prefilledGlide = useRef<string | null>(null);
   /** Set after a submission so the next duplicate check includes the new record. */
   const catalogStale = useRef(false);
+  // Bulk import (ADR-0009): the queue, and the row open in the review form (null for a single link).
+  const queue = useBulkQueue(user);
+  const [bulkRowId, setBulkRowId] = useState<string | null>(null);
+  const bulkRows = queue.rows;
+  const bulkRow = bulkRowId ? bulkRows.find((r) => r.id === bulkRowId) ?? null : null;
+  const nextRow = bulkRowId ? nextReviewable(bulkRows, bulkRowId) : null;
 
   const drp = isDrp(draft);
   const glide = isValidGlide(draft.glide_number) ? normalizeGlide(draft.glide_number) : null;
@@ -174,47 +175,35 @@ export default function App() {
     setPhase('entry');
   }
 
-  async function handleExtract() {
-    setError(null);
-    setPhase('drafting');
-    setScanned(null);
-    setRelatedAck(false);
-    // The duplicate check reads the catalog while the page is drafted; it never blocks the scan.
+  /** Start a duplicate check against the catalog; it runs alongside drafting and never blocks it. */
+  function startCatalogCheck() {
     setCatalog({ status: 'loading' });
     loadCatalog(catalogStale.current).then((records) => {
       setCatalog(records ? { status: 'ready', records } : { status: 'unavailable' });
     });
     catalogStale.current = false;
+  }
+
+  function showThumb(image: { blob: Blob; filename: string } | null) {
+    setThumb(image);
+    setPreviewUrl(image ? URL.createObjectURL(image.blob) : null);
+  }
+
+  async function handleExtract() {
+    setError(null);
+    setPhase('drafting');
+    setScanned(null);
+    setRelatedAck(false);
+    startCatalogCheck();
     try {
-      // ArcGIS item thumbnails beat a page screenshot; ScreenshotOne is only the fallback.
-      const prep = await prepareArcgis(url, user?.token);
-      const token = prep?.thumbnailNeedsToken ? user?.token : undefined;
-      // A few relevant past corrections (no usernames) teach the model; none when the table is unreadable.
-      const feedback = await feedbackFor(url, prep?.itemType ?? null);
-      const [res, itemThumb, early] = await Promise.all([
-        extractDraft(url, prep?.bundle, feedback),
-        prep?.thumbnailUrl ? fetchItemThumbnail(prep.thumbnailUrl, token) : Promise.resolve(null),
-        prep ? Promise.resolve(null) : captureScreenshot(url),
-      ]);
+      const res = await scanResource(url, user?.token);
       setDraft(res.draft);
       setAiDraft(res.draft);
-      setItemType(res.arcgis?.type ?? prep?.itemType ?? null);
+      setItemType(res.itemType);
       setLearn({ enabled: false, explanation: '' });
       setScanned({ url: res.draft.resource_url || url, name: res.draft.resource_name, organization: res.draft.organization });
       setShowErrors(false);
-      let image = itemThumb;
-      if (!image && !early?.image && res.arcgis?.thumbnailUrl) image = await fetchItemThumbnail(res.arcgis.thumbnailUrl);
-      if (!image) {
-        const shot = early ?? (await captureScreenshot(url));
-        if (shot.image) image = { blob: base64ToBlob(shot.image, shot.contentType ?? 'image/png'), filename: 'thumbnail.png' };
-      }
-      if (image) {
-        setThumb(image);
-        setPreviewUrl(URL.createObjectURL(image.blob));
-      } else {
-        setThumb(null);
-        setPreviewUrl(null);
-      }
+      showThumb(res.thumb);
       setPhase('review');
     } catch (err: any) {
       setError(err?.message ?? 'Extraction failed.');
@@ -222,9 +211,60 @@ export default function App() {
     }
   }
 
+  /** Clear the per-resource review state (draft, thumbnail, event, duplicate check, learning). */
+  function clearReview() {
+    setDraft(emptyDraft()); setUrl(''); showThumb(null); setResult(null); setError(null);
+    setShowErrors(false);
+    setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
+    prefilledGlide.current = null;
+    setScanned(null); setRelatedAck(false); setCatalog({ status: 'idle' });
+    setAiDraft(null); setItemType(null); setLearn({ enabled: false, explanation: '' }); setFeedbackSaved(null);
+  }
+
+  /** Open a scanned bulk row in the normal review form. */
+  async function openRow(row: BulkRow) {
+    const d = draftForReview(row);
+    if (!d) return;
+    clearReview();
+    setBulkRowId(row.id);
+    setUrl(row.url);
+    setDraft(d);
+    setAiDraft(row.aiDraft);
+    setItemType(row.itemType);
+    setScanned({ url: d.resource_url || row.url, name: d.resource_name, organization: d.organization });
+    // A GLIDE number (from the file or an earlier visit) opens "new disaster", which switches to the
+    // registered disaster automatically when that GLIDE is already in the table.
+    if (d.drp_YN === 'yes' && (d.glide_number || d.event_name)) setEventMode('new');
+    startCatalogCheck();
+    setPhase('review');
+    window.scrollTo({ top: 0 });
+    showThumb(await queue.loadThumb(row.id));
+  }
+
+  /** Back to the bulk queue, keeping the reviewer's edits on the row. A picked disaster is re-picked next time. */
+  function leaveRow() {
+    if (bulkRowId && phase === 'review') {
+      const keep = drp && eventMode === 'pick'
+        ? { ...draft, glide_number: null, event_hzrd_type: null, event_name: null, event_start_date: null, event_desc: null }
+        : draft;
+      queue.saveDraft(bulkRowId, keep);
+    }
+    clearReview();
+    setBulkRowId(null);
+    setPhase('bulk');
+    window.scrollTo({ top: 0 });
+  }
+
+  function skipRow() {
+    if (bulkRowId) queue.skip(bulkRowId);
+    clearReview();
+    setBulkRowId(null);
+    setPhase('bulk');
+  }
+
   function handleUpload(file: File) {
-    setThumb({ blob: file, filename: file.name });
-    setPreviewUrl(URL.createObjectURL(file));
+    showThumb({ blob: file, filename: file.name });
+    if (bulkRowId) void queue.saveThumb(bulkRowId, { blob: file, filename: file.name }).catch(() => undefined);
   }
 
   async function handleSubmit() {
@@ -236,6 +276,7 @@ export default function App() {
     try {
       const r = await submitResource(draft, thumb, { newEvent: drp && eventMode === 'new' });
       catalogStale.current = true;
+      if (bulkRowId) queue.markSubmitted(bulkRowId, r.objectId);
       // Feedback is saved only after the resource is written, and never fails the submission.
       setFeedbackSaved(learn.enabled && aiDraft
         ? await saveFeedback({
@@ -253,12 +294,15 @@ export default function App() {
   }
 
   function reset() {
-    setDraft(emptyDraft()); setUrl(''); setThumb(null); setPreviewUrl(null); setResult(null);
-    setShowErrors(false); setPhase('entry');
-    setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
-    prefilledGlide.current = null;
-    setScanned(null); setRelatedAck(false); setCatalog({ status: 'idle' });
-    setAiDraft(null); setItemType(null); setLearn({ enabled: false, explanation: '' }); setFeedbackSaved(null);
+    clearReview();
+    setBulkRowId(null);
+    setPhase('entry');
+  }
+
+  function openBulk() {
+    clearReview();
+    setBulkRowId(null);
+    setPhase('bulk');
   }
 
   return (
@@ -340,7 +384,16 @@ export default function App() {
               </button>
             </div>
           </div>
+          <p className="bulk-entry">
+            Have a list of links or a spreadsheet?{' '}
+            <button type="button" className="link-btn" onClick={openBulk}>Bulk import up to 50 resources</button>
+            {queue.rows.length > 0 && <span className="muted"> · a batch is in progress</span>}
+          </p>
         </>
+      )}
+
+      {phase === 'bulk' && (
+        <BulkImport queue={queue} onOpen={(row) => void openRow(row)} onSingle={reset} />
       )}
 
       {phase === 'drafting' && (
@@ -354,8 +407,21 @@ export default function App() {
 
       {phase === 'review' && (
         <>
+          {bulkRowId && (
+            <div className="panel bulk-bar" role="region" aria-label="Bulk import">
+              <span>
+                <strong>Bulk import</strong> · line {bulkRow?.line ?? '?'} ·{' '}
+                {bulkRows.filter((r) => r.status === 'submitted' || r.status === 'skipped').length} of {bulkRows.length} done
+              </span>
+              <span className="bulk-bar-actions">
+                <button type="button" className="btn btn--sm" onClick={leaveRow}>← Back to queue</button>
+                <button type="button" className="btn btn--sm" onClick={skipRow}>Skip this row</button>
+              </span>
+            </div>
+          )}
           <RelatedResources checking={catalog.status === 'loading'} matches={related} acknowledged={relatedAck}
-            onContinue={() => setRelatedAck(true)} onStop={reset} />
+            onContinue={() => setRelatedAck(true)} onStop={bulkRowId ? skipRow : reset}
+            stopLabel={bulkRowId ? 'Skip this row' : undefined} />
           <div className="panel">
             <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload}
               error={showErrors ? issues.find((i) => i.field === 'thumbnail')?.message : undefined} />
@@ -397,13 +463,26 @@ export default function App() {
           {result && !result.screenshotAttached && (
             <p className="sub">The thumbnail could not be attached. Ask a catalog administrator to add it.</p>
           )}
-          <button
-            type="button"
-            className="btn btn--primary btn--lg"
-            onClick={reset}
-          >
-            Submit another
-          </button>
+          {bulkRowId ? (
+            <div className="actions actions--center">
+              {nextRow && (
+                <button type="button" className="btn btn--primary btn--lg" onClick={() => void openRow(nextRow)}>
+                  Review next row →
+                </button>
+              )}
+              <button type="button" className={`btn btn--lg${nextRow ? '' : ' btn--primary'}`} onClick={leaveRow}>
+                Back to queue
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--primary btn--lg"
+              onClick={reset}
+            >
+              Submit another
+            </button>
+          )}
         </div>
       )}
     </div>
