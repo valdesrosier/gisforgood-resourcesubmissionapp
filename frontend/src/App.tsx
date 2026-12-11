@@ -2,17 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgisAuth';
 import { extractDraft, captureScreenshot } from './api/client';
 import { fetchItemThumbnail, prepareArcgis } from './arcgis/itemContext';
-import { eventsConfigured, findEvent } from './arcgis/events';
+import { eventsConfigured, findEvent, listEvents } from './arcgis/events';
 import { submitResource, type SubmitResult } from './arcgis/submit';
 import { isDrp } from '@shared/conditionals';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
-import { patchForNewEvent, patchFromEvent } from '@shared/events';
+import { patchForNewEvent, patchFromEvent, withEventHazard } from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { validateDraft, type DraftIssue } from '@shared/validate';
-import { ReviewForm, type EventLookup } from './components/ReviewForm';
+import { ReviewForm, type EventList, type EventLookup, type EventMode } from './components/ReviewForm';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
 type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done';
+
+const EVENT_DETAIL_FIELDS: readonly string[] = ['event_hzrd_type', 'event_name', 'event_start_date', 'event_desc'];
 
 function base64ToBlob(b64: string, contentType: string): Blob {
   const bin = atob(b64);
@@ -31,32 +33,53 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [eventLookup, setEventLookup] = useState<EventLookup>({ status: 'idle' });
+  const [eventMode, setEventMode] = useState<EventMode>('pick');
+  const [eventList, setEventList] = useState<EventList>({ status: 'idle' });
   const [showErrors, setShowErrors] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const lastFoundGlide = useRef<string | null>(null);
 
   const drp = isDrp(draft);
   const glide = isValidGlide(draft.glide_number) ? normalizeGlide(draft.glide_number) : null;
+  const eventModeRef = useRef(eventMode);
+  eventModeRef.current = eventMode;
+  const eventListRef = useRef(eventList);
+  eventListRef.current = eventList;
 
-  // DRP: look the GLIDE number up in the Events table; found -> copy its fields, not found -> new event.
+  // DRP: load the registered disasters for the picker (reloaded after a reset, so new events appear).
+  useEffect(() => {
+    if (!drp || !eventsConfigured() || eventList.status !== 'idle') return;
+    setEventList({ status: 'loading' });
+    listEvents()
+      .then((events) => setEventList({ status: 'ready', events }))
+      .catch((err: unknown) => setEventList({ status: 'error', message: err instanceof Error ? err.message : 'failed to load' }));
+  }, [drp, eventList.status]);
+
+  // DRP: resolve the GLIDE number against the Events table. Found -> copy its fields and show it as the
+  // picked disaster; not found -> a new disaster, with the hazard and country prefilled from the GLIDE.
   useEffect(() => {
     if (!drp) { setEventLookup({ status: 'idle' }); return; }
     if (!eventsConfigured()) { setEventLookup({ status: 'unconfigured' }); return; }
     if (!glide) { setEventLookup({ status: 'idle' }); return; }
     let cancelled = false;
+    const typedAsNew = eventModeRef.current === 'new';
+    const list = eventListRef.current;
+    const cached = list.status === 'ready' ? list.events.find((e) => e.glide_number === glide) : undefined;
     setEventLookup({ status: 'searching', glide });
-    findEvent(glide)
+    (cached ? Promise.resolve(cached) : findEvent(glide))
       .then((ev) => {
         if (cancelled) return;
         if (ev) {
           lastFoundGlide.current = ev.glide_number;
           setDraft((d) => ({ ...d, ...patchFromEvent(d, ev) }));
-          setEventLookup({ status: 'found', glide });
+          setEventMode('pick');
+          setEventLookup({ status: 'found', glide, event: ev, alreadyRegistered: typedAsNew });
         } else {
           // Don't carry a previously found event's details over to a different, new event.
           const clear = lastFoundGlide.current ? { event_name: null, event_start_date: null, event_desc: null } : {};
           lastFoundGlide.current = null;
           setDraft((d) => ({ ...d, ...clear, ...patchForNewEvent(d, glide) }));
+          setEventMode('new');
           setEventLookup({ status: 'new', glide });
         }
       })
@@ -66,16 +89,33 @@ export default function App() {
     return () => { cancelled = true; };
   }, [drp, glide]);
 
+  /** Switch between picking a registered disaster and registering a new one; clears the event fields. */
+  function handleEventMode(mode: EventMode) {
+    setEventMode(mode);
+    lastFoundGlide.current = null;
+    setDraft((d) => ({
+      ...d, ...withEventHazard(d, null), glide_number: null, event_name: null, event_start_date: null, event_desc: null,
+    }));
+  }
+
   const issues = useMemo<DraftIssue[]>(() => {
-    const list = validateDraft(draft, { hasThumbnail: thumb != null });
+    let list = validateDraft(draft, { hasThumbnail: thumb != null });
     if (drp) {
       const s = eventLookup.status;
+      if (eventMode === 'pick' && s !== 'found') {
+        // Nothing picked yet: one clear message instead of the new-event field errors.
+        list = list
+          .filter((i) => !EVENT_DETAIL_FIELDS.includes(i.field))
+          .map((i) => (i.field === 'glide_number'
+            ? { ...i, message: 'Choose the disaster this resource belongs to, or submit a new disaster.' }
+            : i));
+      }
       if (s === 'unconfigured') list.unshift({ field: 'glide_number', message: 'The Events table is not configured, so DRP resources cannot be submitted yet.' });
       else if (s === 'searching') list.unshift({ field: 'glide_number', message: 'Wait for the GLIDE number lookup to finish.' });
       else if (s === 'error') list.unshift({ field: 'glide_number', message: `The GLIDE number lookup failed: ${eventLookup.message}` });
     }
     return list;
-  }, [draft, thumb, drp, eventLookup]);
+  }, [draft, thumb, drp, eventLookup, eventMode]);
 
   useEffect(() => {
     getCurrentUser()
@@ -157,6 +197,7 @@ export default function App() {
   function reset() {
     setDraft(emptyDraft()); setUrl(''); setThumb(null); setPreviewUrl(null); setResult(null);
     setShowErrors(false); setEventLookup({ status: 'idle' }); lastFoundGlide.current = null; setPhase('entry');
+    setEventMode('pick'); setEventList({ status: 'idle' });
   }
 
   return (
@@ -258,7 +299,8 @@ export default function App() {
           </div>
           <div className="panel">
             <ReviewForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
-              eventLookup={eventLookup} issues={issues} showErrors={showErrors}
+              eventLookup={eventLookup} eventMode={eventMode} onEventMode={handleEventMode} eventList={eventList}
+          issues={issues} showErrors={showErrors}
               onSubmit={handleSubmit} submitting={submitting} />
           </div>
         </>

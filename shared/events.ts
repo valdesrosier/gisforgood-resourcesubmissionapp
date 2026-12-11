@@ -3,10 +3,10 @@
  * keyed by GLIDE number. Resource records keep a denormalized copy of the event fields so
  * Experience Builder and Sal can filter without a join.
  */
-import { dateToEpochMs } from './dates';
+import { dateToEpochMs, epochMsToDate } from './dates';
 import type { ResourceDraft } from './draft';
 import { countryForIso3 } from './countries';
-import { hazardForGlidePrefix, parseGlide } from './glide';
+import { hazardForGlidePrefix, normalizeGlide, parseGlide } from './glide';
 
 /** One Events table row, in draft form (dates as YYYY-MM-DD). */
 export interface EventRecord {
@@ -16,6 +16,33 @@ export interface EventRecord {
   event_start_date: string | null;
   event_desc: string | null;
   country_iso3: string | null;
+  /** Editor-tracking metadata, read-only (absent on a new event). */
+  created_by?: string | null;
+  created_on?: string | null;
+}
+
+/** Events table fields the app reads. */
+export const EVENT_OUT_FIELDS = [
+  'glide_number', 'hzrd_type', 'event_name', 'event_start_date', 'event_desc', 'country_iso3', 'Creator', 'CreationDate',
+] as const;
+
+const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+const day = (v: unknown) => (typeof v === 'number' ? epochMsToDate(v) : null);
+
+/** An Events table row (query attributes) as an EventRecord; null when it has no usable GLIDE number. */
+export function eventFromAttributes(a: Record<string, unknown> | null | undefined): EventRecord | null {
+  const glide = normalizeGlide(text(a?.glide_number));
+  if (!a || !glide) return null;
+  return {
+    glide_number: glide,
+    hzrd_type: text(a.hzrd_type),
+    event_name: text(a.event_name),
+    event_start_date: day(a.event_start_date),
+    event_desc: text(a.event_desc),
+    country_iso3: text(a.country_iso3),
+    created_by: text(a.Creator),
+    created_on: day(a.CreationDate),
+  };
 }
 
 /**

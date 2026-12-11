@@ -1,3 +1,4 @@
+import { Fragment, useMemo } from 'react';
 import {
   FIELD_LENGTHS, MISSION_SECTOR_BROAD, MISSION_SECTOR_SUBSETS, USE_CASE_BROAD, USE_CASE_SUBSETS,
   type Priority, type Relevance, type ResourceType, type YesNo,
@@ -6,23 +7,35 @@ import {
   isDrp, showsDrmPhase, showsHazardTypes, showsMissionBroad, showsMissionSubset, showsRegionCountry,
   showsUseCaseBroad, showsUseCaseSubset,
 } from '@shared/conditionals';
-import { REGION_COUNTRY } from '@shared/countries';
+import { countryForIso3, REGION_COUNTRY } from '@shared/countries';
 import { HUB_FIELDS, type ResourceDraft } from '@shared/draft';
-import { withEventHazard } from '@shared/events';
+import { withEventHazard, type EventRecord } from '@shared/events';
 import { normalizeGlide } from '@shared/glide';
 import type { DraftIssue } from '@shared/validate';
-import { DateField, MultiSelectField, SearchSelectField, SelectField, TextField } from './fields';
+import { Combobox, DateField, MultiSelectField, SelectField, TextField, type ComboOption } from './fields';
+import { eventOption, hazardLabel } from './comboFilter';
 
 /** State of the GLIDE lookup against the Events table (ADR-0005). */
 export type EventLookup =
   | { status: 'idle' }
   | { status: 'unconfigured' }
   | { status: 'searching'; glide: string }
-  | { status: 'found'; glide: string }
+  | { status: 'found'; glide: string; event: EventRecord; alreadyRegistered?: boolean }
   | { status: 'new'; glide: string }
   | { status: 'error'; glide: string; message: string };
 
-const REGION_NAMES = REGION_COUNTRY.map((r) => r.name);
+/** Pick a registered disaster, or register a new one on submit. */
+export type EventMode = 'pick' | 'new';
+
+/** The registered events offered in the picker. */
+export type EventList =
+  | { status: 'idle' | 'loading' }
+  | { status: 'ready'; events: EventRecord[] }
+  | { status: 'error'; message: string };
+
+const REGION_OPTIONS: ComboOption[] = REGION_COUNTRY.map((r) => ({
+  value: r.name, label: r.name, group: r.kind === 'region' ? 'Global and regions' : 'Countries',
+}));
 const len = (field: string): number | undefined => (FIELD_LENGTHS as Record<string, number>)[field];
 
 const HUB_LABELS: Record<(typeof HUB_FIELDS)[number], string> = {
@@ -51,19 +64,27 @@ export function ReviewForm(props: {
   draft: ResourceDraft;
   onChange: (patch: Partial<ResourceDraft>) => void;
   eventLookup: EventLookup;
+  eventMode: EventMode;
+  onEventMode: (mode: EventMode) => void;
+  eventList: EventList;
   issues: DraftIssue[];
   showErrors: boolean;
   onSubmit: () => void;
   submitting: boolean;
 }) {
-  const { draft: d, onChange, eventLookup, issues, showErrors, onSubmit, submitting } = props;
+  const { draft: d, onChange, eventLookup, eventMode, onEventMode, eventList, issues, showErrors, onSubmit, submitting } = props;
   const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
     onChange({ [k]: v } as Partial<ResourceDraft>);
   const err = (field: DraftIssue['field']) =>
     showErrors ? issues.find((i) => i.field === field)?.message : undefined;
   const drp = isDrp(d);
-  const eventLocked = eventLookup.status === 'found';
-  const showEventFields = eventLookup.status === 'found' || eventLookup.status === 'new';
+  const found = eventLookup.status === 'found' ? eventLookup.event : null;
+  const eventOptions = useMemo(() => {
+    const events = eventList.status === 'ready' ? eventList.events : [];
+    // A disaster found by direct lookup (newer than the loaded list) is still offered as selected.
+    const all = found && !events.some((e) => e.glide_number === found.glide_number) ? [found, ...events] : events;
+    return all.map(eventOption);
+  }, [eventList, found]);
 
   return (
     <div>
@@ -85,26 +106,51 @@ export function ReviewForm(props: {
         {drp && (
           <div className="subpanel">
             <h4 className="subpanel-title">Disaster event (DRP)</h4>
-            <TextField label="GLIDE number" required maxLength={len('glide_number')} value={d.glide_number}
-              placeholder="EQ-2023-000015-TUR"
-              onChange={(v) => set('glide_number')(v == null ? null : normalizeGlide(v))}
-              error={err('glide_number')}
-              hint="One GLIDE number per resource. Look it up at glidenumber.net." />
-            <EventStatus lookup={eventLookup} />
-            {showEventFields && (
+            {eventMode === 'pick' ? (
               <>
+                <Combobox id="glide-picker" label="Disaster (GLIDE number)" required value={d.glide_number}
+                  options={eventOptions} loading={eventList.status === 'loading'}
+                  placeholder="Search by GLIDE number or disaster name…"
+                  emptyMessage="No disasters yet. Use “Submit a new disaster” to register the first one."
+                  onChange={(v) => set('glide_number')(v)} error={err('glide_number')}
+                  hint="One disaster per resource. Pick it from the registered disasters." />
+                {eventList.status === 'error' ? (
+                  <p className="field-error" role="alert">Could not load the registered disasters: {eventList.message}</p>
+                ) : null}
+                <div className="event-mode">
+                  <span className="help">Not in the list?</span>
+                  <button type="button" className="btn btn--sm" onClick={() => onEventMode('new')}>
+                    + Submit a new disaster
+                  </button>
+                </div>
+                <EventStatus lookup={eventLookup} />
+                {eventLookup.status === 'found' && <EventCard event={eventLookup.event} />}
+              </>
+            ) : (
+              <>
+                <div className="event-mode">
+                  <span className="help">Registering a new disaster. It is created when you submit this resource.</span>
+                  <button type="button" className="btn btn--sm" onClick={() => onEventMode('pick')}>
+                    Choose a registered disaster instead
+                  </button>
+                </div>
+                <TextField label="GLIDE number" required maxLength={len('glide_number')} value={d.glide_number}
+                  placeholder="EQ-2023-000015-TUR"
+                  onChange={(v) => set('glide_number')(v == null ? null : normalizeGlide(v))}
+                  error={err('glide_number')}
+                  hint="Format XX-YYYY-NNNNNN-ISO. Look it up at glidenumber.net." />
+                <EventStatus lookup={eventLookup} />
                 <SelectField label="Event hazard type" required options="hzrd_type" value={d.event_hzrd_type}
-                  readOnly={eventLocked} error={err('event_hzrd_type')}
-                  onChange={(v) => onChange(withEventHazard(d, v))}
+                  error={err('event_hzrd_type')} onChange={(v) => onChange(withEventHazard(d, v))}
                   hint="Prefilled from the GLIDE number's two-letter hazard code." />
                 <TextField label="Event name" required maxLength={len('event_name')} value={d.event_name}
-                  readOnly={eventLocked} onChange={set('event_name')} error={err('event_name')}
+                  onChange={set('event_name')} error={err('event_name')}
                   hint="Plain English: hazard, place, month and year, for example 'Earthquake, Herat province, October 2023'." />
-                <DateField label="Event start date" required value={d.event_start_date} readOnly={eventLocked}
+                <DateField label="Event start date" required value={d.event_start_date}
                   onChange={set('event_start_date')} error={err('event_start_date')}
                   hint="Date of onset, or of the forecast trigger for anticipatory action." />
                 <TextField label="Event description" required multiline maxLength={len('event_desc')}
-                  value={d.event_desc} readOnly={eventLocked} onChange={set('event_desc')} error={err('event_desc')}
+                  value={d.event_desc} onChange={set('event_desc')} error={err('event_desc')}
                   hint="Two or three sentences: what happened, where, when, and the scale of impact." />
               </>
             )}
@@ -120,9 +166,9 @@ export function ReviewForm(props: {
           onChange={set('keywords')} error={err('keywords')}
           hint="Five to fifteen comma-separated search terms in everyday language: acronyms, synonyms, places, products." />
         {showsRegionCountry(d) && (
-          <SearchSelectField label="Region or Country of Relevance" required listId="region-country"
-            options={REGION_NAMES} value={d.region_country} onChange={set('region_country')}
-            error={err('region_country')}
+          <Combobox id="region-country" label="Region or Country of Relevance" required
+            options={REGION_OPTIONS} value={d.region_country} onChange={set('region_country')}
+            placeholder="Choose Global, a region or a country…" error={err('region_country')}
             hint="Choose 'Global' or a region if the resource is not specific to a single country." />
         )}
         <TextField label="Organization" required maxLength={len('organization')} value={d.organization}
@@ -256,7 +302,9 @@ function EventStatus({ lookup }: { lookup: EventLookup }) {
     case 'searching':
       return <p className="help">Looking up {lookup.glide}…</p>;
     case 'found':
-      return <p className="help">{lookup.glide} is registered. Its event details are shown below and cannot be edited here.</p>;
+      return lookup.alreadyRegistered ? (
+        <p className="help">{lookup.glide} is already registered, so it was selected. Its details are below.</p>
+      ) : null;
     case 'new':
       return <p className="help">{lookup.glide} is not registered yet. Enter the event details; the event is created when you submit.</p>;
     case 'error':
@@ -264,4 +312,29 @@ function EventStatus({ lookup }: { lookup: EventLookup }) {
     default:
       return null;
   }
+}
+
+/** Read-only details of the selected registered disaster. */
+function EventCard({ event: ev }: { event: EventRecord }) {
+  const rows: [string, string | null][] = [
+    ['GLIDE number', ev.glide_number],
+    ['Disaster name', ev.event_name],
+    ['Hazard type', hazardLabel(ev.hzrd_type)],
+    ['Start date', ev.event_start_date],
+    ['Country', countryForIso3(ev.country_iso3) ?? ev.country_iso3],
+    ['Description', ev.event_desc],
+    ['Registered', [ev.created_on, ev.created_by && `by ${ev.created_by}`].filter(Boolean).join(' ') || null],
+  ];
+  return (
+    <div className="event-card" aria-label="Selected disaster">
+      <dl>
+        {rows.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt>{k}</dt>
+            <dd>{v ?? '—'}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  );
 }

@@ -1,7 +1,6 @@
 import FeatureLayer from '@arcgis/core/layers/FeatureLayer';
 import Graphic from '@arcgis/core/Graphic';
-import { epochMsToDate } from '@shared/dates';
-import { eventAttributes, type EventRecord } from '@shared/events';
+import { EVENT_OUT_FIELDS, eventAttributes, eventFromAttributes, type EventRecord } from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { configuration } from '../config';
 
@@ -13,7 +12,22 @@ function eventsTable(): FeatureLayer | null {
 
 export const eventsConfigured = () => !!configuration.eventsUrl?.trim();
 
-const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+/** Upper bound on events loaded into the picker; far above the expected table size. */
+export const EVENT_LIST_LIMIT = 2000;
+
+/** All registered events, newest first, for the GLIDE picker. */
+export async function listEvents(): Promise<EventRecord[]> {
+  const table = eventsTable();
+  if (!table) throw new Error('The Events table URL is not configured.');
+  const result = await table.queryFeatures({
+    where: '1=1',
+    outFields: [...EVENT_OUT_FIELDS],
+    orderByFields: ['event_start_date DESC', 'glide_number'],
+    returnGeometry: false,
+    num: EVENT_LIST_LIMIT,
+  });
+  return result.features.map((f) => eventFromAttributes(f.attributes)).filter((e): e is EventRecord => e != null);
+}
 
 /** Look up one event by GLIDE number with the signed-in user's token. Null when not found. */
 export async function findEvent(glide: string): Promise<EventRecord | null> {
@@ -24,20 +38,11 @@ export async function findEvent(glide: string): Promise<EventRecord | null> {
   if (!isValidGlide(g)) return null;
   const result = await table.queryFeatures({
     where: `glide_number = '${g}'`,
-    outFields: ['glide_number', 'hzrd_type', 'event_name', 'event_start_date', 'event_desc', 'country_iso3'],
+    outFields: [...EVENT_OUT_FIELDS],
     returnGeometry: false,
     num: 1,
   });
-  const a = result.features[0]?.attributes;
-  if (!a) return null;
-  return {
-    glide_number: normalizeGlide(a.glide_number),
-    hzrd_type: text(a.hzrd_type),
-    event_name: text(a.event_name),
-    event_start_date: typeof a.event_start_date === 'number' ? epochMsToDate(a.event_start_date) : null,
-    event_desc: text(a.event_desc),
-    country_iso3: text(a.country_iso3),
-  };
+  return eventFromAttributes(result.features[0]?.attributes);
 }
 
 /**

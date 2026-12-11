@@ -22,10 +22,13 @@ Experience Builder and Sal read one flat layer and can't join tables.
   date, description, ISO3 country. Its URL defaults to the `G4G_Events` table and can be overridden
   (`ARCGIS_EVENTS_URL` / `_config.js` `eventsUrl`). It is created by
   `scripts/events-table/create_events_table.py`.
-- The app looks up the GLIDE number:
-  - **Found:** the event fields are filled in and read-only.
-  - **Not found:** the contributor enters the event. The hazard is prefilled from the GLIDE prefix and the
-    region from the ISO3 suffix.
+- In the app, the contributor picks the disaster from a searchable list of the Events rows (by GLIDE
+  number or name):
+  - **Picked:** the event's details are shown read-only below the picker and copied to the resource.
+  - **New disaster:** a "Submit a new disaster" option opens editable fields for the GLIDE number,
+    hazard, name, start date and description. The hazard is prefilled from the GLIDE prefix and the
+    region from the ISO3 suffix. If the typed GLIDE number is already registered, the app selects
+    that event instead.
   - On submit, the app adds the Events row **first**, then writes the resource. If another contributor
     added the same GLIDE number meanwhile, the unique index rejects the add and the app reuses the
     existing row.

@@ -609,6 +609,155 @@ body::before {
   color: var(--orange-bright);
 }
 
+/* Combobox: a dropdown with type-to-filter (region, GLIDE picker). */
+.combo {
+  position: relative;
+}
+
+.combo-control {
+  position: relative;
+}
+
+.combo-input {
+  padding-right: 64px;
+  cursor: pointer;
+}
+
+.combo-input:focus {
+  cursor: text;
+}
+
+.combo-toggle,
+.combo-clear {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.combo-toggle {
+  right: 4px;
+  width: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position: calc(50% - 2.5px) center, calc(50% + 2.5px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.combo-clear {
+  right: 36px;
+  width: 26px;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.combo-toggle:hover,
+.combo-clear:hover {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.combo-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+
+.combo-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.combo-option.is-active {
+  background: var(--surface-2);
+}
+
+.combo-option.is-selected .combo-option-label {
+  color: var(--teal-bright);
+  font-weight: 600;
+}
+
+.combo-option-detail {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.combo-group {
+  padding: 8px 10px 4px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.combo-empty {
+  padding: 10px;
+  font-size: 13.5px;
+  color: var(--text-dim);
+}
+
+/* Disaster event (DRP) picker. */
+.event-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -4px 0 14px;
+}
+
+.btn--sm {
+  padding: 7px 14px;
+  font-size: 13px;
+}
+
+.event-card {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(4, 14, 28, 0.45);
+}
+
+.event-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.event-card dt {
+  color: var(--text-dim);
+}
+
+.event-card dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 .issue-list {
   margin: 6px 0 0;
   padding-left: 18px;
