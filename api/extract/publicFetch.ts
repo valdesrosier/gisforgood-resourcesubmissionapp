@@ -135,14 +135,28 @@ async function validateURL(value: string): Promise<URL> {
   return url;
 }
 
-export async function fetchPublicPage(value: string): Promise<PublicResponse> {
-  let url = await validateURL(value);
+export interface FetchPublicOptions {
+  /** Extra check for the initial URL and every redirect target (e.g. ArcGIS hosts only). */
+  allowUrl?: (url: string) => boolean;
+}
+
+export async function fetchPublicPage(
+  value: string,
+  options: FetchPublicOptions = {},
+): Promise<PublicResponse> {
+  const check = async (candidate: string) => {
+    const url = await validateURL(candidate);
+    if (options.allowUrl && !options.allowUrl(url.toString()))
+      throw new Error("URL host is not allowed");
+    return url;
+  };
+  let url = await check(value);
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     const { address, family } = await publicAddress(url);
     const response = await requestPinned(url, address, family);
     if (response.status < 300 || response.status >= 400 || !response.location)
       return response;
-    url = await validateURL(new URL(response.location, url).toString());
+    url = await check(new URL(response.location, url).toString());
   }
   throw new Error("too many redirects");
 }

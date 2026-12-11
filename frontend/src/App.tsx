@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgisAuth';
 import { extractDraft, captureScreenshot } from './api/client';
+import { fetchItemThumbnail, prepareArcgis } from './arcgis/itemContext';
 import { eventsConfigured, findEvent } from './arcgis/events';
 import { submitResource, type SubmitResult } from './arcgis/submit';
 import { isDrp } from '@shared/conditionals';
@@ -102,13 +103,25 @@ export default function App() {
     setError(null);
     setPhase('drafting');
     try {
-      const [d, shot] = await Promise.all([extractDraft(url), captureScreenshot(url)]);
-      setDraft(d);
+      // ArcGIS item thumbnails beat a page screenshot; ScreenshotOne is only the fallback.
+      const prep = await prepareArcgis(url, user?.token);
+      const token = prep?.thumbnailNeedsToken ? user?.token : undefined;
+      const [res, itemThumb, early] = await Promise.all([
+        extractDraft(url, prep?.bundle),
+        prep?.thumbnailUrl ? fetchItemThumbnail(prep.thumbnailUrl, token) : Promise.resolve(null),
+        prep ? Promise.resolve(null) : captureScreenshot(url),
+      ]);
+      setDraft(res.draft);
       setShowErrors(false);
-      if (shot.image) {
-        const blob = base64ToBlob(shot.image, shot.contentType ?? 'image/png');
-        setThumb({ blob, filename: 'thumbnail.png' });
-        setPreviewUrl(URL.createObjectURL(blob));
+      let image = itemThumb;
+      if (!image && !early?.image && res.arcgis?.thumbnailUrl) image = await fetchItemThumbnail(res.arcgis.thumbnailUrl);
+      if (!image) {
+        const shot = early ?? (await captureScreenshot(url));
+        if (shot.image) image = { blob: base64ToBlob(shot.image, shot.contentType ?? 'image/png'), filename: 'thumbnail.png' };
+      }
+      if (image) {
+        setThumb(image);
+        setPreviewUrl(URL.createObjectURL(image.blob));
       } else {
         setThumb(null);
         setPreviewUrl(null);

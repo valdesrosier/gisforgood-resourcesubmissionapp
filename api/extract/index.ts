@@ -11,6 +11,24 @@ import { canonicalRegionCountry } from '../../shared/countries';
 import { normalizeDate } from '../../shared/dates';
 import { findGlideInText, isValidGlide, normalizeGlide } from '../../shared/glide';
 import { fetchPublicPage } from './publicFetch';
+import {
+  buildItemContext, formatForItemType, gatherArcgisItem, hubLookupHost, isAllowedArcgisApiUrl,
+  resolveArcgisRef, resolveHubSite, sanitizeBundle, thumbnailUrlFor,
+  type ArcgisBundle, type FetchJson,
+} from '../../shared/arcgisItem';
+import { RESOURCE_FORMAT } from '../../shared/codes';
+
+/** Deterministic fallbacks from ArcGIS item metadata where the model left a field empty. */
+export function applyItemDefaults(draft: ResourceDraft, bundle: ArcgisBundle): void {
+  draft.resource_name = draft.resource_name || bundle.title || null;
+  const format = formatForItemType(bundle.type, bundle.typeKeywords);
+  if (format && (RESOURCE_FORMAT as readonly string[]).includes(format) && !draft.resource_format?.includes(format)) {
+    draft.resource_format = [format, ...(draft.resource_format ?? [])];
+  }
+  if (!draft.publication_yr && bundle.modified != null) {
+    draft.publication_yr = new Date(bundle.modified).toISOString().slice(0, 10);
+  }
+}
 
 /** Strip HTML to readable-ish text and cap length for the model. */
 function htmlToText(html: string): string {
@@ -115,9 +133,49 @@ Return one JSON object matching the schema. Rules:
   - use_case_generic / mission_sector_generic: "yes" only if truly generic (then leave the subset arrays empty); "no" otherwise, and fill the broad array plus a subset array for every broad code chosen.
   - hzrd_rlvnce / drm_rlvnce: "none" if not about hazards / disaster risk management; "all" if about them in general (leave hzrd_type / drm_phase empty); "select_own" if about specific ones (fill hzrd_type / drm_phase).
 - sdg, sptl_analytics_broad_type, data_type: tag every value that plainly applies; leave empty if none does. Stop short of values that are only a stretch.
+- ArcGIS items: when an "ArcGIS item context" block is present, treat it as the main source (ArcGIS apps are JavaScript shells whose page text is nearly empty).
+  - resource_name is the item title; organization comes from the credits or description, not the owner's username.
+  - resource_format must include the format implied by the item type (Dashboard -> dashboard, Experience Builder / Instant Apps / Web AppBuilder -> web_app, StoryMap -> story, Web Map/Scene -> web_map, Hub site/page -> hub_site, hosted layers -> data_layer), plus significant components (e.g. a story or dashboard embedded in an Experience Builder app).
+  - capabilities, sptl_analytics_broad_type and data_type come from the item type, the app content, and the maps and layers it uses (e.g. a dashboard of live incident layers implies real_time and mapping; a hazard-zone lookup implies understanding_where).
+  - hazards, sectors and use cases come from the titles, text and layer names of the app and the items it uses.
+  - publication_yr: a date stated in the description, else the item's last-modified date.
 
 ## Vocabulary (code: label (definition))
 ${vocabularyBlock()}`;
+
+/** Anonymous JSON GET against ArcGIS Online sharing/Hub hosts only, with the SSRF and size limits. */
+async function fetchArcgisJson(target: string): Promise<any> {
+  const res = await fetchPublicPage(target, { allowUrl: isAllowedArcgisApiUrl });
+  if (!res.ok) throw new Error(`arcgis ${res.status}`);
+  return JSON.parse(await res.text());
+}
+
+export interface ArcgisEnrichment {
+  bundle: ArcgisBundle | null;
+  /** The URL is an ArcGIS item the API could not read anonymously. */
+  notPublic: boolean;
+}
+
+/** Use the browser-supplied bundle when present; otherwise read the public item anonymously. */
+export async function enrichFromArcgis(
+  url: string,
+  clientBundle: unknown,
+  fetchJson: FetchJson = fetchArcgisJson,
+): Promise<ArcgisEnrichment> {
+  if (clientBundle != null) {
+    const bundle = sanitizeBundle(clientBundle);
+    if (bundle) return { bundle, notPublic: bundle.access !== 'public' };
+  }
+  let ref = resolveArcgisRef(url);
+  if (!ref) {
+    const host = hubLookupHost(url);
+    ref = host ? await resolveHubSite(host, fetchJson) : null;
+  }
+  if (!ref) return { bundle: null, notPublic: false };
+  const result = await gatherArcgisItem(ref, fetchJson);
+  if (result.status === 'ok') return { bundle: result.bundle, notPublic: false };
+  return { bundle: null, notPublic: result.status === 'not_public' };
+}
 
 const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): Promise<void> => {
   const url: string | undefined = req.body?.url;
@@ -126,16 +184,29 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
     return;
   }
 
-  let text: string;
-  try {
-    const page = await fetchPublicPage(url);
-    if (!page.ok) throw new Error(`fetch ${page.status}`);
-    text = htmlToText(await page.text());
-  } catch (err) {
-    context.log.error('extract: page fetch failed', err);
+  const [pageResult, arcgis] = await Promise.all([
+    fetchPublicPage(url)
+      .then(async (page) => {
+        if (!page.ok) throw new Error(`fetch ${page.status}`);
+        return htmlToText(await page.text());
+      })
+      .catch((err) => {
+        context.log.warn('extract: page fetch failed', err);
+        return null;
+      }),
+    enrichFromArcgis(url, req.body?.arcgis).catch((err) => {
+      context.log.warn('extract: ArcGIS enrichment failed', err);
+      return { bundle: null, notPublic: false } as ArcgisEnrichment;
+    }),
+  ]);
+  if (pageResult == null && !arcgis.bundle) {
     context.res = { status: 502, body: { error: 'Could not fetch the page.' } };
     return;
   }
+  const text = pageResult ?? '';
+  const itemContext = arcgis.bundle ? buildItemContext(arcgis.bundle) : null;
+  // ArcGIS app shells carry little page text, so give the item context the larger share.
+  const pageText = itemContext ? text.slice(0, 8000) : text;
 
   try {
     const azureEndpoint = process.env.AZURE_OPENAI_ENDPOINT?.trim();
@@ -163,17 +234,40 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
       model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: `URL: ${url}\n\nPAGE TEXT:\n${text}` },
+        {
+          role: 'user',
+          content: [
+            `URL: ${url}`,
+            itemContext,
+            `PAGE TEXT:\n${pageText || '(no readable page text)'}`,
+          ].filter(Boolean).join('\n\n'),
+        },
       ],
       response_format: { type: 'json_schema', json_schema: extractionJsonSchema as any },
     });
     const parsed = JSON.parse(completion.choices[0]?.message?.content ?? '{}');
     const draft = sanitize(parsed, (msg) => context.log.warn(msg));
+    const bundle = arcgis.bundle;
 
     draft.resource_url = draft.resource_url || url;
-    draft.glide_number = draft.glide_number || findGlideInText(text);
+    draft.glide_number = draft.glide_number
+      || findGlideInText([text, bundle?.title, bundle?.snippet, bundle?.description].filter(Boolean).join(' '));
+    if (bundle) applyItemDefaults(draft, bundle);
 
-    context.res = { status: 200, body: { draft } };
+    context.res = {
+      status: 200,
+      body: {
+        draft,
+        arcgis: bundle || arcgis.notPublic
+          ? {
+              itemId: bundle?.itemId ?? null,
+              type: bundle?.type ?? null,
+              notPublic: arcgis.notPublic,
+              thumbnailUrl: bundle && bundle.access === 'public' ? thumbnailUrlFor(bundle) : null,
+            }
+          : null,
+      },
+    };
   } catch (err) {
     context.log.error('extract: OpenAI call failed', err);
     context.res = { status: 502, body: { error: 'Extraction failed.' } };

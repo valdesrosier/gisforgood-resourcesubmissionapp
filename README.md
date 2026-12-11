@@ -39,7 +39,7 @@ See `CONTEXT.md` (glossary) and `docs/adr/` (decisions).
 shared/     canonical domain model (codes, encoders, gates, conditionals, countries, GLIDE, validation)
             *.generated.ts come from docs/schema/G4G v6.xlsx via scripts/gen_codes.py
 frontend/   React SPA (auth gate + review form + client-side submit); tests in frontend/tests
-api/        HTTP server and handlers: extract (OpenAI) + screenshot (ScreenshotOne)
+api/        HTTP server and handlers: extract (OpenAI, with ArcGIS item context) + screenshot (ScreenshotOne)
 docs/       ADRs, XLSForm schemas (docs/schema), v6 migration plan
 scripts/    XLSForm and code generators, Events table creation script
 ```
@@ -90,6 +90,33 @@ the provider key. The routing rule is in `api/extract/llmTarget.ts`.
 
 The GitHub workflow builds the complete Artifact and deploys it with `apfister/gc-apps-deploy@v1`.
 After the first Deployment, enter browser/backend settings and write-only secrets in the GC Apps Dashboard.
+
+## ArcGIS items (Dashboards, Experience Builder, StoryMaps, Instant Apps, Hub)
+
+ArcGIS apps are JavaScript shells whose HTML holds almost no text, so extraction also reads the item from
+the ArcGIS sharing REST API (`shared/arcgisItem.ts`):
+
+- **Recognized URLs:** ArcGIS Online item and app URLs on `www.arcgis.com`, `<org>.maps.arcgis.com`,
+  `storymaps.arcgis.com`, `experience.arcgis.com` and Hub hosts, for example `/apps/dashboards/<id>`
+  (and `#/<id>`), `/experience/<id>`, `/apps/experiencebuilder/experience/?id=`, `/stories/<id>`,
+  `/collections/<id>`, `/apps/instant/*?appid=`, `/apps/webappviewer/?id=`, `/apps/mapviewer/?webmap=`,
+  `/apps/View/index.html?appid=`, `/home/item.html?id=`, `/home/webmap/viewer.html?webmap=`, and Hub
+  `/datasets|maps|apps|documents/<id>` paths. A Hub site home page, including one on a custom domain, is
+  resolved to its site item through the Hub domain registry (`hub.arcgis.com/utilities/domains/<host>`).
+- **What is read:** the item (title, type, summary, description, tags, credits, license, dates, owner,
+  thumbnail); for app and map types, the display text in `/data` (widget, page and section titles and
+  text, StoryMap text blocks); and, one level deep, up to 6 referenced items (maps, layers, embedded apps)
+  with the layer titles of up to 3 web maps. This becomes an "ArcGIS item context" block in the prompt;
+  `resource_format` always includes the format implied by the item type, and an empty `publication_yr`
+  falls back to the item's last-modified date.
+- **Access:** the API reads **public** items anonymously, only over https and only from `*.arcgis.com`
+  sharing and Hub-registry URLs (the same SSRF, size and timeout limits apply). For **non-public** items,
+  the browser reads them with the signed-in user's token (sent only to `*.arcgis.com`, in the
+  `X-Esri-Authorization` header) and posts the compact item context to `/api/extract`. The token never
+  reaches the API.
+- **Thumbnail:** the item thumbnail is preferred; ScreenshotOne is the fallback.
+- **Not covered:** ArcGIS Enterprise portals on custom domains, `arcg.is` short links, and items in
+  organizations whose subscription is disabled. These fall back to page text only.
 
 ## Setup reminders
 
