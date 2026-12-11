@@ -1,5 +1,6 @@
 import type { AzureFunction, Context, HttpRequest } from '@azure/functions';
 import OpenAI, { AzureOpenAI } from 'openai';
+import { llmTarget } from './llmTarget';
 import { extractionJsonSchema } from '../../shared/extractionSchema';
 import { emptyDraft, type ResourceDraft } from '../../shared/draft';
 import { keepAllowed, isAllowedSingle, MULTI_FIELDS } from '../../shared/validate';
@@ -137,16 +138,12 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
   }
 
   try {
-    // Native Azure resources use deployment URLs; compatible gateways use their base URL directly.
-    const azureEndpoint = process.env.AZURE_OPENAI_ENDPOINT;
+    const azureEndpoint = process.env.AZURE_OPENAI_ENDPOINT?.trim();
     const apiKey = process.env.OPENAI_API_KEY;
     const model = process.env.OPENAI_MODEL || process.env.AZURE_OPENAI_DEPLOYMENT || 'gpt-4o-mini';
-    const isNativeAzureEndpoint = azureEndpoint
-      ? new URL(azureEndpoint).hostname.endsWith('.openai.azure.com')
-      : false;
-    const client = azureEndpoint && isNativeAzureEndpoint
+    const client = azureEndpoint && llmTarget(azureEndpoint) === 'azure-deployment'
       ? new AzureOpenAI({
-          endpoint: azureEndpoint,
+          endpoint: azureEndpoint.replace(/\/+$/, ''),
           apiKey,
           apiVersion: process.env.AZURE_OPENAI_API_VERSION || '2024-10-21',
           deployment: process.env.AZURE_OPENAI_DEPLOYMENT || model,

@@ -6,6 +6,7 @@ import { emptyDraft, type ResourceDraft } from '@shared/draft';
 import { patchForNewEvent, patchFromEvent } from '@shared/events';
 import { findGlideInText, hazardForGlidePrefix, isValidGlide, parseGlide } from '@shared/glide';
 import { validateDraft } from '@shared/validate';
+import { llmTarget } from '../../api/extract/llmTarget';
 
 const draft = (patch: Partial<ResourceDraft>): ResourceDraft => ({ ...emptyDraft(), ...patch });
 
@@ -161,5 +162,16 @@ describe('publication dates', () => {
   it('writes dates at UTC midnight', () => {
     expect(dateToEpochMs('2021-01-01')).toBe(Date.UTC(2021, 0, 1));
     expect(buildFeature(draft({ publication_yr: '2021-01-01' })).attributes.publication_yr).toBe(Date.UTC(2021, 0, 1));
+  });
+});
+
+describe('extraction endpoint routing', () => {
+  it('routes APIM and native Azure endpoints through deployment URLs, and /v1 gateways as OpenAI-compatible', () => {
+    expect(llmTarget(undefined)).toBe('openai');
+    expect(llmTarget('  ')).toBe('openai');
+    expect(llmTarget('https://ist-apim-aoai.azure-api.net/load-balancing/gpt-5.2')).toBe('azure-deployment');
+    expect(llmTarget('https://res.openai.azure.com/')).toBe('azure-deployment');
+    expect(llmTarget('https://gw.example.com/openai/v1/')).toBe('openai-compatible');
+    expect(llmTarget('https://gw.example.com/openai/v1/chat/completions')).toBe('openai-compatible');
   });
 });

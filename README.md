@@ -55,6 +55,15 @@ cd frontend && npm test
 HOST=127.0.0.1 PORT=3000 node api/dist/api/server.js
 ```
 
+To test sign-in and real submissions locally, copy `frontend/dist` to `api/dist/public`, put the backend
+secrets (`OPENAI_API_KEY`, `AZURE_OPENAI_*`, `SCREENSHOTONE_*`) in the gitignored `.env.local` at the
+repository root, and serve on a port registered as an OAuth redirect URI (`http://localhost:7071`):
+
+```bash
+HOST=127.0.0.1 PORT=7071 ARCGIS_CLIENT_ID=<client id> ARCGIS_PORTAL_URL=https://esriaiddev.maps.arcgis.com \
+  node --env-file-if-exists=.env.local api/dist/api/server.js
+```
+
 ## Configuration
 
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
@@ -67,12 +76,17 @@ values are non-secret and are served to the browser by `/_config.js` with `Cache
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:
 `OPENAI_API_KEY`, `OPENAI_MODEL`, `SCREENSHOTONE_ACCESS_KEY`, `SCREENSHOTONE_SIGNING_SECRET` (optional).
 
-The `/extract` function targets the **OpenAI platform** by default. For a native **Azure OpenAI**
-resource, set `AZURE_OPENAI_ENDPOINT` (for example, `https://<resource>.openai.azure.com`),
-`AZURE_OPENAI_DEPLOYMENT`, and `AZURE_OPENAI_API_VERSION` (defaults to `2024-10-21`). For an
-OpenAI-compatible gateway, set `AZURE_OPENAI_ENDPOINT` to its API base URL or full chat-completions URL
-(for example, `https://<gateway>/openai/v1` or `https://<gateway>/openai/v1/chat/completions`); requests
-use the `api-key` header and `OPENAI_MODEL`. In either mode, `OPENAI_API_KEY` carries the provider key.
+The `/extract` function targets the **OpenAI platform** by default. For **Azure OpenAI**, either a
+native resource or an Azure API Management (APIM) gateway in front of one, set `AZURE_OPENAI_ENDPOINT`
+(for example, `https://<resource>.openai.azure.com` or
+`https://ist-apim-aoai.azure-api.net/load-balancing/gpt-5.2`), `AZURE_OPENAI_DEPLOYMENT` (for example,
+`gpt-5.2`), and `AZURE_OPENAI_API_VERSION` (defaults to `2024-10-21`). Requests go to
+`{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=...` with the `api-key` header,
+which carries the APIM subscription key for a gateway. For an OpenAI-compatible gateway, set
+`AZURE_OPENAI_ENDPOINT` to a base URL ending in `/v1` or a full chat-completions URL (for example,
+`https://<gateway>/openai/v1` or `https://<gateway>/openai/v1/chat/completions`); requests then use
+the `api-key` header and `OPENAI_MODEL`, with no api-version. In every mode, `OPENAI_API_KEY` carries
+the provider key. The routing rule is in `api/extract/llmTarget.ts`.
 
 The GitHub workflow builds the complete Artifact and deploys it with `apfister/gc-apps-deploy@v1`.
 After the first Deployment, enter browser/backend settings and write-only secrets in the GC Apps Dashboard.
