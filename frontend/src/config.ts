@@ -5,8 +5,8 @@ interface GCAppsConfiguration {
   layerUrl: string;
   /** DRP Events hosted table, layer 0 (ADR-0005). Falls back to DEFAULT_EVENTS_URL when blank. */
   eventsUrl: string;
-  /** Readable catalog view, layer 0, for the duplicate check after a scan. Falls back to DEFAULT_CATALOG_URL when blank. */
-  catalogUrl: string;
+  /** Layer 0 the duplicate check reads after a scan. Falls back to DEFAULT_RESULTS_URL when blank. */
+  resultsUrl: string;
   /** G4G_AIFeedback hosted table, layer 0 ("Learn from my changes", ADR-0007). Falls back to DEFAULT_FEEDBACK_URL when blank. */
   feedbackUrl: string;
 }
@@ -20,11 +20,10 @@ export const DEFAULT_EVENTS_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/DRP_Events/FeatureServer/0';
 
 /**
- * Catalog view read by the duplicate check (docs/migration-v6.md section 2). Interim default: the
- * `_results` view, which only its owner and admins can read; for everyone else the check is skipped.
- * Set ARCGIS_CATALOG_URL to the public catalog view once it exists.
+ * The Query-only `_results` view of the v6 layer, read by the duplicate check with the signed-in
+ * submitter's token through group sharing (ADR-0008). Override with ARCGIS_RESULTS_URL.
  */
-export const DEFAULT_CATALOG_URL =
+export const DEFAULT_RESULTS_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0';
 
 /** The G4G_AIFeedback table created by scripts/feedback-table. Override with ARCGIS_FEEDBACK_URL. */
@@ -45,6 +44,6 @@ export const configuration: GCAppsConfiguration = {
   ...provided,
   layerUrl: provided.layerUrl?.trim() || DEFAULT_LAYER_URL,
   eventsUrl: provided.eventsUrl?.trim() || DEFAULT_EVENTS_URL,
-  catalogUrl: provided.catalogUrl?.trim() || DEFAULT_CATALOG_URL,
+  resultsUrl: provided.resultsUrl?.trim() || DEFAULT_RESULTS_URL,
   feedbackUrl: provided.feedbackUrl?.trim() || DEFAULT_FEEDBACK_URL,
 };

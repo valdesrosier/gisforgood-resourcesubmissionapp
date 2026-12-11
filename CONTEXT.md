@@ -7,16 +7,18 @@ When code or issues name a concept, use the term as defined here.
 
 - **Resource** — an external web page (story, tool, training, or operational service) that a
   contributor wants listed in the GIS for Good library. Identified by its **resource URL**.
-- **Contributor** — a signed-in ArcGIS org user permitted to submit resources. Gating editing to
-  contributors is the only access requirement (no ownership-based access control).
+- **Contributor** — a signed-in ArcGIS user in the submission access group, permitted to submit
+  resources. Signing in is required; there is no anonymous submission (no ownership-based access control).
 - **Catalog** — the collection of published resources, backed by one hosted feature layer.
 
-## The two views (same underlying layer)
+## The views (same underlying layer)
 
 - **Submission view** — the `…_form` feature layer view. The **write target**; what Survey123 and
   this app create features in. Requires a geometry; not anonymously queryable.
+- **Results view** — the `…_results` feature layer view. Query only, readable by contributors through
+  group sharing. This app reads it for the **duplicate check**.
 - **Catalog view** — a Query-only feature layer view. The **public read surface** consumed by the
-  Experience Builder app and the "Ask Sal" chat shell. Anonymously queryable.
+  Experience Builder app and the "Ask Sal" chat shell. Anonymously queryable; not used by this app.
 
 ## Field-model vocabulary
 

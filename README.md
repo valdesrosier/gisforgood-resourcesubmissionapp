@@ -18,7 +18,11 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
   `docs/migration-v6.md` section 4.
   - **Write target:** the `_form` view `/0` (item `fcf8cef6f6834351895fe06c419c15fb`), Create only,
     geometry required, no anonymous Query (`ARCGIS_LAYER_URL`, which defaults to it).
-  - **Public catalog view** (read surface for ExB and the "Ask Sal" chat shell): Query only.
+  - **Duplicate-check source:** the `_results` view `/0` (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`),
+    Query only, read with the submitter's token (`ARCGIS_RESULTS_URL`, which defaults to it).
+  - Submitters must **sign in**. `_form`, `_results`, the survey, `DRP_Events` and `G4G_AIFeedback` are
+    private and shared with the "GIS for Good Resource Assistant - Submission Access" group (ADR-0008).
+  - The public catalog view (the read surface for ExB and the "Ask Sal" chat shell) is outside this app.
 - Text field lengths come from the XLSForm (`bind::esri:fieldLength`). The app checks them before
   writing (`FIELD_LENGTHS`).
 - Multi-selects are stored as **comma-joined codes, no spaces** (e.g. `sdg_1,sdg_11`).
@@ -80,9 +84,9 @@ Browser configuration is declared in `gcapps.json` and managed in the GC Apps Da
 `ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`; defaults to the
 v6 `_form` view), and
 `ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `DRP_Events` table), and
-`ARCGIS_CATALOG_URL` (the layer the duplicate check reads; set it to the public catalog view `/0` once
-it exists. It defaults to the v6 `_results` view, which only its owner and admins can read, so for other
-submitters the check is skipped), and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
+`ARCGIS_RESULTS_URL` (the layer the duplicate check reads with the submitter's token; defaults to the v6
+`_results` view, shared with the submission group. If a submitter can't read it, the check is skipped),
+and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
 defaults to the `G4G_AIFeedback` table). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
@@ -101,7 +105,10 @@ which carries the APIM subscription key for a gateway. For an OpenAI-compatible 
 the `api-key` header and `OPENAI_MODEL`, with no api-version. In every mode, `OPENAI_API_KEY` carries
 the provider key. The routing rule is in `api/extract/llmTarget.ts`.
 
-The GitHub workflow builds the complete Artifact and deploys it with `apfister/gc-apps-deploy@v1`.
+The GitHub workflow (`.github/workflows/deploy-gc-apps.yml`) builds the complete Artifact and deploys it
+with `apfister/gc-apps-deploy@v1`. **Every push to `main` (including a PR merge) deploys to production**,
+so merge only when a release is intended. GC Apps validates `gcapps.json` on deploy: each secret/setting
+`description` must be at most 200 bytes (`frontend/tests/gcappsManifest.test.ts` enforces this).
 After the first Deployment, enter browser/backend settings and write-only secrets in the GC Apps Dashboard.
 
 ## ArcGIS items (Dashboards, Experience Builder, StoryMaps, Instant Apps, Hub)
@@ -134,7 +141,7 @@ the ArcGIS sharing REST API (`shared/arcgisItem.ts`):
 ## Setup reminders
 
 - Register the deployed app URL as the **OAuth redirect URI** on the OAuth app item.
-- Share the v6 `_form` view (**Create only**) with Everyone, plus "GIS for Good Shared" and
-  "GIS For Good Resources". Keep the source layer private, and the catalog view **Query only**.
-- Share the Events table (Create, Query, Update) the same way as the `_form` view: the
-  "GIS for Good Shared" and "GIS For Good Resources" groups, or the whole organization.
+- Share the v6 `_form` view (**Create only**), the `_results` view (**Query only**), the survey form item,
+  `DRP_Events` (Create, Query, Update) and `G4G_AIFeedback` (Create, Query) with the
+  "GIS for Good Resource Assistant - Submission Access" group, and not with Everyone. Keep the source
+  layer private. Add submitters to that group (ADR-0008).

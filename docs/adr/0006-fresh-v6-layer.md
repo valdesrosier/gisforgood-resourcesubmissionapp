@@ -15,9 +15,10 @@ ArcGIS Online can't lengthen a field in place.
 - The XLSForm sets every text field length explicitly (`bind::esri:fieldLength`), so the new layer is
   right on first publish. `scripts/gen_codes.py` copies the same lengths into `FIELD_LENGTHS`, which the
   app validates before writing.
-- The source layer stays private. Two views sit on top of it:
+- The source layer stays private. Two views on top of it are used by this app, and a third serves readers:
   - `_form`: Create only, geometry required. Written by Survey123 and this app.
-  - A public catalog view: Query only. Read by Experience Builder and Sal.
+  - `_results`: Query only. Read by this app's duplicate check through group sharing (ADR-0008).
+  - A public catalog view: Query only. Read by Experience Builder and Sal, not by this app.
 - The v6 schema stays clean. It has no fields that exist only for legacy data. Legacy records are
   retrofitted later from an export the user supplies, using the code mapping in
   `docs/migration-v6.md` section 5, without adding fields to the schema.
