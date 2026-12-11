@@ -1,4 +1,4 @@
-# ADR-0010 — Bot-protected pages: a real-browser fallback, then pasted text
+# ADR-0010 — Bot-protected pages: a real-browser fallback, then screenshots or pasted text
 
 ## Status
 Accepted (schema v6).
@@ -33,10 +33,24 @@ Akamai 403, and the `/content/esri-sites/…model.json` path returns 404.
      neither charges nor caches, so a retry gets a fresh browser;
    - is checked for soft 404s and challenge text, and is capped at the same 20,000 characters of
      page text with a 45-second timeout.
-3. **Pasted page text** in the UI (single entry and each bulk row): when both reads fail, the API
-   returns 502 `{code: 'unreadable', reason}` and the app shows a "Paste the page text" box. The AI then
-   drafts from the pasted text (`pageText`, at least 50 characters; the prompt says the text was
-   pasted).
+3. **The submitter gives the AI the page** in the UI (single entry and each bulk row): when both
+   reads fail, the API returns 502 `{code: 'unreadable', reason}` and the app offers two choices:
+   - **"Upload a screenshot of the page"** (the default): the submitter uploads, drops or pastes
+     (Ctrl+V) up to 4 PNG/JPG/WebP screenshots (15 MB each before processing). The browser downscales
+     each to at most 2048 px on its longest side and re-encodes it as JPEG under 1.5 MB, which also
+     strips embedded metadata. The images go to `/api/extract` as `pageImages` data URLs; the API checks
+     the count, type, size and the file signature (`shared/pageImages.ts`), skips the page read, and sends
+     them to gpt-5.2 as image inputs (`detail: high`) with a prompt rule to ignore browser chrome,
+     banners and ads. `pageSource` is `screenshots`.
+   - **"Paste the page text"**: the AI drafts from the pasted text (`pageText`, at least 50 characters;
+     the prompt says the text was pasted).
+   `/api/extract` alone accepts a 9 MB body for the images (other routes keep 96 KB), and an
+   over-limit body gets a 413.
+
+**Screenshots are never stored in the catalog.** They're sent for that one draft and kept only in the
+page's memory (also per bulk row; a refresh drops them). If no thumbnail could be captured, the
+thumbnail panel offers "Use as thumbnail" for each uploaded screenshot; only a screenshot the submitter
+picks becomes the attachment.
 
 The link check has a new **`protected`** verdict ("the site blocks automated checks"). It runs before
 the other verdicts, isn't treated as dead, adds no note to a bulk row, and the row is scanned normally.
@@ -45,7 +59,8 @@ We do **not** solve CAPTCHAs or route through proxy "unlockers". Getting past an
 circumventing the site's access control. When a real browser is challenged too, a person reads the page
 and pastes it.
 
-The thumbnail stays a separate screenshot call. ScreenshotOne can return extra content alongside a
+The thumbnail stays a separate screenshot call. It also sets `fail_if_content_contains` for the
+challenge text, so a challenge page never becomes a thumbnail (and that failure isn't charged). ScreenshotOne can return extra content alongside a
 screenshot only as CDN links, which would add a fetch and complexity for one credit only on blocked
 pages.
 
@@ -57,6 +72,13 @@ pages.
   challenged ones, aren't charged.
 - Cloudflare challenges are intermittent for the render (it got through in about 2 of 10 tries), and
   some Akamai sites (fema.gov) deny the real browser too. Those pages fall through to the paste box,
-  with a reason naming the protection.
+  with a reason naming the protection. Headless Edge on a desktop does get through to fema.gov, which
+  is how the screenshot path was verified; the hosted API can't run a local browser.
+- The deployed gpt-5.2 (APIM) accepts image input. A screenshot costs roughly 900 prompt tokens.
+  Drafting from screenshots took 13–17 s for one or two FEMA pages (Flood Data Viewers: FEMA, flood,
+  understand risk, United States). The model reduces large images to 768 px on the short side, so
+  tall full-page captures lose detail; the help text asks for one screenshot per screen.
+- The image upload depends on the hosting ingress accepting a request of a few MB. If GC Apps caps
+  request bodies lower, uploads fail with 413 and the paste box still works.
 - The page text in the draft comes from a third party (ScreenshotOne) for blocked pages. That service
   already sees every URL for thumbnails, so no new data leaves the app.

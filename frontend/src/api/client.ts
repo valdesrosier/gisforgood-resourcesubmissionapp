@@ -36,13 +36,15 @@ export class ExtractError extends Error {
  * Call /api/extract to auto-draft fields from a resource URL. `arcgis` is the item context the
  * browser gathered for a non-public ArcGIS item (never the user's token); `feedback` is a few
  * relevant past corrections (no usernames) for the prompt (ADR-0007); `pageText` is text the
- * submitter pasted from a page the API could not read (ADR-0010).
+ * submitter pasted from a page the API could not read, and `pageImages` are screenshots of it as
+ * JPEG data URLs (ADR-0010; sent for this draft only, never stored).
  */
 export async function extractDraft(
   url: string,
   arcgis?: ArcgisBundle | null,
   feedback?: FeedbackExample[],
   pageText?: string | null,
+  pageImages?: string[] | null,
 ): Promise<ExtractResponse> {
   const pasted = pageText ? pageText.replace(/\s+/g, ' ').trim().slice(0, PAGE_TEXT_MAX) : null;
   const res = await fetch('/api/extract', {
@@ -53,6 +55,7 @@ export async function extractDraft(
       ...(arcgis ? { arcgis } : {}),
       ...(feedback?.length ? { feedback } : {}),
       ...(pasted ? { pageText: pasted } : {}),
+      ...(pageImages?.length ? { pageImages } : {}),
     }),
   });
   if (!res.ok) {

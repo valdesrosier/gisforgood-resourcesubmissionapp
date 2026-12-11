@@ -13,6 +13,7 @@ import { findGlideInText, isValidGlide, normalizeGlide } from '../../shared/glid
 import { fetchPublicPage } from './publicFetch';
 import { screenshotOneFromEnv } from '../screenshot/screenshotProvider';
 import { cleanPastedText, MIN_PASTED_TEXT, readPage, type PageRead } from '../../shared/pageAccess';
+import { cleanPageImages } from '../../shared/pageImages';
 import {
   buildItemContext, formatForItemType, gatherArcgisItem, hubLookupHost, isAllowedArcgisApiUrl,
   resolveArcgisRef, resolveHubSite, sanitizeBundle, thumbnailUrlFor,
@@ -134,6 +135,7 @@ Return one JSON object matching the schema. Rules:
   - capabilities, sptl_analytics_broad_type and data_type come from the item type, the app content, and the maps and layers it uses (e.g. a dashboard of live incident layers implies real_time and mapping; a hazard-zone lookup implies understanding_where).
   - hazards, sectors and use cases come from the titles, text and layer names of the app and the items it uses.
   - publication_yr: a date stated in the description, else the item's last-modified date.
+- Page screenshots: when screenshots of the page are attached, they are the page. Read the resource's title, organization, dates and content from them, and ignore browser chrome, cookie banners, menus and ads.
 - Past corrections: a "PAST CORRECTIONS BY SUBMITTERS" block may list how submitters corrected earlier drafts, most relevant first. Use them to avoid repeating the same mistakes:
   - The submitter's note is authoritative. When it says only some things were wrong (for example "only the hazard was wrong"), learn only from those fields and do not generalize the other changes in that correction.
   - Apply a lesson only where the current resource is comparable (same website, same ArcGIS item type, or the same kind of content). The current page and item context still decide every value; never copy values that the current resource doesn't support.
@@ -183,7 +185,13 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
   }
 
   const pasted = cleanPastedText(req.body?.pageText);
-  if (req.body?.pageText != null && !pasted) {
+  const shots = cleanPageImages(req.body?.pageImages);
+  if (shots.error) {
+    context.res = { status: 400, body: { error: shots.error } };
+    return;
+  }
+  const images = shots.images;
+  if (req.body?.pageText != null && !pasted && !images.length) {
     context.res = { status: 400, body: { error: `Paste at least ${MIN_PASTED_TEXT} characters of the page text.` } };
     return;
   }
@@ -194,7 +202,9 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
   });
   const renderer = screenshotOneFromEnv();
   const [page, arcgis] = await Promise.all([
-    pasted
+    images.length
+      ? Promise.resolve<PageRead>({ text: pasted, source: 'screenshots', protection: null, reason: null })
+      : pasted
       ? Promise.resolve<PageRead>({ text: pasted, source: 'pasted', protection: null, reason: null })
       : readPage(url, {
           direct: async (target) => {
@@ -209,7 +219,7 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
     arcgisPromise,
   ]);
   if (page.source === 'rendered') context.log.info(`extract: read through the rendered-page fallback (${page.protection ?? 'thin page'})`);
-  if (page.text == null && !arcgis.bundle) {
+  if (page.text == null && !arcgis.bundle && !images.length) {
     context.res = {
       status: 502,
       body: { error: 'Could not read the page.', code: 'unreadable', reason: page.reason, protection: page.protection },
@@ -249,18 +259,29 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
           timeout: 60_000,
           maxRetries: 0,
         });
+    const prompt = [
+      `URL: ${url}`,
+      itemContext,
+      guidance,
+      images.length
+        ? `PAGE SCREENSHOTS: ${images.length} screenshot(s) of the page, uploaded by the submitter, are attached. Read the resource from them.`
+        : null,
+      images.length && !pageText
+        ? null
+        : `${page.source === 'pasted' || page.source === 'screenshots' ? 'PAGE TEXT (pasted by the submitter from the page)' : 'PAGE TEXT'}:\n${pageText || '(no readable page text)'}`,
+    ].filter(Boolean).join('\n\n');
     const completion = await client.chat.completions.create({
       model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         {
           role: 'user',
-          content: [
-            `URL: ${url}`,
-            itemContext,
-            guidance,
-            `${page.source === 'pasted' ? 'PAGE TEXT (pasted by the submitter from the page)' : 'PAGE TEXT'}:\n${pageText || '(no readable page text)'}`,
-          ].filter(Boolean).join('\n\n'),
+          content: images.length
+            ? [
+                { type: 'text' as const, text: prompt },
+                ...images.map((image) => ({ type: 'image_url' as const, image_url: { url: image, detail: 'high' as const } })),
+              ]
+            : prompt,
         },
       ],
       response_format: { type: 'json_schema', json_schema: extractionJsonSchema as any },

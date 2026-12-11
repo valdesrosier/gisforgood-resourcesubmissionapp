@@ -4,7 +4,7 @@ import {
   MIN_PASTED_TEXT, PAGE_TEXT_MAX, type PageReadDeps,
 } from '@shared/pageAccess';
 import { classifyLink } from '@shared/linkcheck';
-import { afterScan, afterScanError, newRows, withPastedText, type BulkRow } from '@shared/bulk';
+import { afterScan, afterScanError, newRows, withPastedText, withScreenshots, type BulkRow } from '@shared/bulk';
 import { emptyDraft } from '@shared/draft';
 
 const AKAMAI_403 = '<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1>'
@@ -151,6 +151,13 @@ describe('link check and bulk queue on bot-protected sites', () => {
     const done = afterScan(pasted, { draft: emptyDraft(), itemType: null, learnedFrom: 0, hasThumb: false, thumbNote: null }, []);
     expect(done.status).toBe('ready');
     expect(done.pageText).toBeUndefined();
+  });
+
+  it('screenshots requeue the row with a forced scan and drop any earlier pasted text', () => {
+    const failed = { ...afterScanError(row(), 'We could not read that page.', true), pageText: 'old paste' };
+    const next = withScreenshots(failed);
+    expect(next).toMatchObject({ status: 'queued', force: true, unreadable: false });
+    expect(next.pageText).toBeUndefined();
   });
 
   it('does not add a link note for a protected site the browser read', () => {

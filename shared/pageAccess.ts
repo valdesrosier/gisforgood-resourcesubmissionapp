@@ -135,7 +135,7 @@ export function isChallengeText(text: string): boolean {
     .test(text.slice(0, 300));
 }
 
-export type PageSource = 'page' | 'rendered' | 'pasted';
+export type PageSource = 'page' | 'rendered' | 'pasted' | 'screenshots';
 
 export interface PageRead {
   /** Readable text for the model, or null when the page could not be read. */

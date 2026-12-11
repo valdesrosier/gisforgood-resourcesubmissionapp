@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  afterCheck, afterScan, afterScanError, BULK_CONCURRENCY, newRows, requeue, resumeRows, withPastedText,
+  afterCheck, afterScan, afterScanError, BULK_CONCURRENCY, newRows, requeue, resumeRows, withPastedText, withScreenshots,
   type BulkInputRow, type BulkRow,
 } from '@shared/bulk';
 import type { ResourceDraft } from '@shared/draft';
 import type { SignedInUser } from '../auth/arcgisAuth';
 import { checkLink, ExtractError } from '../api/client';
 import { loadCatalog } from '../arcgis/catalog';
+import type { PageScreenshot } from '../api/pageScreenshots';
 import { scanResource, type Thumbnail } from './scan';
 import { clearBatch, loadBatch, loadThumb, saveBatch, saveThumb } from './store';
 
 function scanError(err: unknown): string {
   if (err instanceof ExtractError && err.unreadable) {
-    return `The page could not be read. ${err.reason ?? ''} Paste the page text to draft it anyway.`.replace(/\s+/g, ' ');
+    return `The page could not be read. ${err.reason ?? ''} Upload a screenshot of the page or paste its text to draft it anyway.`.replace(/\s+/g, ' ');
   }
   const msg = err instanceof Error ? err.message : String(err);
   const status = Number(/extract failed: (\d+)/.exec(msg)?.[1]);
@@ -35,6 +36,8 @@ export function useBulkQueue(user: SignedInUser | null) {
   rowsRef.current = rows;
   const active = useRef(new Set<string>());
   const created = useRef(0);
+  /** Page screenshots per row, in memory only (ADR-0010): sent to the AI, offered as the thumbnail, never saved. */
+  const shots = useRef(new Map<string, PageScreenshot[]>());
   const username = user?.username ?? null;
   const token = user?.token;
 
@@ -77,7 +80,7 @@ export function useBulkQueue(user: SignedInUser | null) {
       update(id, () => checked);
       if (!scan) return;
       try {
-        const res = await scanResource(start.url, token, start.pageText);
+        const res = await scanResource(start.url, token, start.pageText, shots.current.get(id)?.map((s) => s.dataUrl));
         await saveThumb(username, id, res.thumb).catch(() => undefined);
         update(id, (r) => (r.status === 'scanning'
           ? afterScan(r, { draft: res.draft, itemType: res.itemType, learnedFrom: res.learnedFrom, hasThumb: !!res.thumb, thumbNote: res.thumb ? null : 'No thumbnail could be captured; upload one in the review.' }, catalog)
@@ -111,6 +114,7 @@ export function useBulkQueue(user: SignedInUser | null) {
 
   const clear = useCallback(async () => {
     const ids = rowsRef.current.map((r) => r.id);
+    shots.current.clear();
     setRows([]);
     if (username) await clearBatch(username, ids).catch(() => undefined);
   }, [username]);
@@ -123,17 +127,31 @@ export function useBulkQueue(user: SignedInUser | null) {
     retry: (id: string) => update(id, (r) => requeue(r)),
     scanAnyway: (id: string) => update(id, (r) => requeue(r, true)),
     /** Scan again from page text the reviewer pasted (the API could not read the page). */
-    pasteText: (id: string, text: string) => update(id, (r) => withPastedText(r, text)),
+    pasteText: (id: string, text: string) => {
+      shots.current.delete(id);
+      update(id, (r) => withPastedText(r, text));
+    },
+    /** Scan again from screenshots of the page the reviewer uploaded. */
+    pasteScreenshots: (id: string, list: PageScreenshot[]) => {
+      shots.current.set(id, list);
+      update(id, (r) => withScreenshots(r));
+    },
+    /** The row's uploaded page screenshots (empty after a refresh), offered as its thumbnail. */
+    shotsFor: (id: string): PageScreenshot[] => shots.current.get(id) ?? [],
     skip: (id: string) => update(id, (r) => ({ ...r, status: 'skipped', updated: Date.now() })),
     /** Undo a skip: back to review if it was drafted, else back to the queue. */
     restore: (id: string) => update(id, (r) => (r.draft
       ? { ...r, status: r.related.length ? 'duplicate' : 'ready', updated: Date.now() }
       : requeue(r))),
     remove: (id: string) => {
+      shots.current.delete(id);
       setRows((rs) => rs.filter((r) => r.id !== id));
       if (username) void saveThumb(username, id, null).catch(() => undefined);
     },
-    markSubmitted: (id: string, objectId: number) => update(id, (r) => ({ ...r, status: 'submitted', objectId, updated: Date.now() })),
+    markSubmitted: (id: string, objectId: number) => {
+      shots.current.delete(id);
+      update(id, (r) => ({ ...r, status: 'submitted', objectId, updated: Date.now() }));
+    },
     /** Keep the reviewer's edits when they go back to the queue without submitting. */
     saveDraft: (id: string, draft: ResourceDraft) => update(id, (r) => ({
       ...r, draft, drp: draft.drp_YN === 'yes' || draft.drp_YN === 'no' ? draft.drp_YN : r.drp,

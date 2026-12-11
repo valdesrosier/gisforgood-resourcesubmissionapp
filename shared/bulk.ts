@@ -352,6 +352,14 @@ export function withPastedText(row: BulkRow, pageText: string): BulkRow {
   return { ...requeue(row, true), pageText, unreadable: false };
 }
 
+/**
+ * "Upload a screenshot of the page": scan again (forced past the link check). The images stay in the
+ * browser's memory, never in the saved row, so a refresh drops them and the row asks again.
+ */
+export function withScreenshots(row: BulkRow): BulkRow {
+  return { ...requeue(row, true), pageText: undefined, unreadable: false };
+}
+
 /** "Retry" or "Scan anyway": back to the queue, keeping the reviewer's decision to force a scan. */
 export function requeue(row: BulkRow, force = row.force): BulkRow {
   return { ...row, status: 'queued', message: null, force, updated: Date.now() };

@@ -6,7 +6,8 @@ import { submitResource, type SubmitResult } from './arcgis/submit';
 import { loadFeedback, saveFeedback } from './arcgis/feedback';
 import { scanResource } from './bulk/scan';
 import { ExtractError } from './api/client';
-import { PastePageText } from './components/PastePageText';
+import { UnreadableFallback, type PageContent } from './components/UnreadableFallback';
+import type { PageScreenshot } from './api/pageScreenshots';
 import { useBulkQueue } from './bulk/useBulkQueue';
 import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
@@ -37,8 +38,10 @@ export default function App() {
   const [thumb, setThumb] = useState<{ blob: Blob; filename: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** The API could not read the page; offer "Paste the page text" (ADR-0010). */
+  /** The API could not read the page; offer screenshots or pasted text instead (ADR-0010). */
   const [unreadable, setUnreadable] = useState(false);
+  /** Page screenshots the submitter uploaded for drafting; offered as the thumbnail when none was captured. */
+  const [pageShots, setPageShots] = useState<PageScreenshot[]>([]);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [eventMode, setEventMode] = useState<EventMode>('pick');
   const [eventList, setEventList] = useState<EventList>({ status: 'idle' });
@@ -193,7 +196,7 @@ export default function App() {
     setPreviewUrl(image ? URL.createObjectURL(image.blob) : null);
   }
 
-  async function handleExtract(pageText?: string) {
+  async function handleExtract(content?: PageContent) {
     setError(null);
     setUnreadable(false);
     setPhase('drafting');
@@ -201,7 +204,10 @@ export default function App() {
     setRelatedAck(false);
     startCatalogCheck();
     try {
-      const res = await scanResource(url, user?.token, pageText);
+      const shots = content?.kind === 'screenshots' ? content.shots : [];
+      const res = await scanResource(url, user?.token, content?.kind === 'text' ? content.text : null,
+        shots.map((s) => s.dataUrl));
+      setPageShots(shots);
       setDraft(res.draft);
       setAiDraft(res.draft);
       setItemType(res.itemType);
@@ -213,7 +219,7 @@ export default function App() {
     } catch (err: any) {
       if (err instanceof ExtractError && err.unreadable) {
         setUnreadable(true);
-        setError(`We couldn't read that page. ${err.reason ?? ''} You can paste the page text below instead.`.replace(/\s+/g, ' '));
+        setError(`We couldn't read that page. ${err.reason ?? ''} You can upload a screenshot of the page or paste its text below instead.`.replace(/\s+/g, ' '));
       } else {
         setError(err?.message ?? 'Extraction failed.');
       }
@@ -224,6 +230,7 @@ export default function App() {
   /** Clear the per-resource review state (draft, thumbnail, event, duplicate check, learning). */
   function clearReview() {
     setDraft(emptyDraft()); setUrl(''); showThumb(null); setResult(null); setError(null); setUnreadable(false);
+    setPageShots([]);
     setShowErrors(false);
     setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
     prefilledGlide.current = null;
@@ -245,6 +252,7 @@ export default function App() {
     // A GLIDE number (from the file or an earlier visit) opens "new disaster", which switches to the
     // registered disaster automatically when that GLIDE is already in the table.
     if (d.drp_YN === 'yes' && (d.glide_number || d.event_name)) setEventMode('new');
+    setPageShots(queue.shotsFor(row.id));
     startCatalogCheck();
     setPhase('review');
     window.scrollTo({ top: 0 });
@@ -275,6 +283,15 @@ export default function App() {
   function handleUpload(file: File) {
     showThumb({ blob: file, filename: file.name });
     if (bulkRowId) void queue.saveThumb(bulkRowId, { blob: file, filename: file.name }).catch(() => undefined);
+  }
+
+  /** Use a page screenshot the submitter uploaded for drafting as the thumbnail (ADR-0010). */
+  function applyShotAsThumb(id: string) {
+    const shot = pageShots.find((s) => s.id === id);
+    if (!shot) return;
+    const image = { blob: shot.blob, filename: 'thumbnail.jpg' };
+    showThumb(image);
+    if (bulkRowId) void queue.saveThumb(bulkRowId, image).catch(() => undefined);
   }
 
   async function handleSubmit() {
@@ -394,7 +411,7 @@ export default function App() {
               </button>
             </div>
             {unreadable && (
-              <PastePageText url={url} onSubmit={(text) => void handleExtract(text)} onCancel={() => setUnreadable(false)} />
+              <UnreadableFallback url={url} onSubmit={(content) => void handleExtract(content)} onCancel={() => setUnreadable(false)} />
             )}
           </div>
           <p className="bulk-entry">
@@ -436,7 +453,8 @@ export default function App() {
             onContinue={() => setRelatedAck(true)} onStop={bulkRowId ? skipRow : reset}
             stopLabel={bulkRowId ? 'Skip this row' : undefined} />
           <div className="panel">
-            <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload}
+            <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload} suggestions={pageShots}
+              onUseSuggestion={applyShotAsThumb}
               error={showErrors ? issues.find((i) => i.field === 'thumbnail')?.message : undefined} />
           </div>
           <div className="panel">

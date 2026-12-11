@@ -63,7 +63,10 @@ Some sites (esri.com and fema.gov on Akamai, ifrc.org on Cloudflare, ReliefWeb a
 refuse the server's direct fetch. The link check reports them as **"site blocks automated checks"**, not
 dead. `/api/extract` then reads the page through a real browser (ScreenshotOne `format=markdown`;
 about 9–17 s, one extra render, and challenged renders aren't charged). If the browser is challenged too, the app
-offers **"Paste the page text"** (single entry and each bulk row) and drafts from the pasted text. We
+offers two choices (single entry and each bulk row): **"Upload a screenshot of the page"** (up to 4
+PNG/JPG/WebP images, uploaded, dropped or pasted with Ctrl+V; the AI drafts from the images) or **"Paste the
+page text"**. Screenshots are used for that draft only and never stored in the catalog, unless no thumbnail
+was captured and the submitter picks one with "Use as thumbnail". We
 don't solve CAPTCHAs or use proxy unlockers. See ADR-0010.
 
 The one-time migration of the legacy "GIS 4 Good" catalog is a script, not the app page:

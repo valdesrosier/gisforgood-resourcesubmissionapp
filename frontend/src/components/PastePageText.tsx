@@ -22,7 +22,7 @@ export function PastePageText({
   const tooShort = length < MIN_PASTED_TEXT;
   const safeUrl = /^https?:\/\//i.test(url) ? url : null;
   return (
-    <div className={compact ? 'paste-text paste-text--compact' : 'paste-text'}>
+    <div className="paste-body">
       <label className="field-label" htmlFor={id}>Paste the page text</label>
       <p className="help" id={`${id}-help`}>
         {safeUrl

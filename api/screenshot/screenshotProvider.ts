@@ -86,6 +86,7 @@ export class ScreenshotOneProvider implements ScreenshotProvider {
   }
 
   async capture(targetUrl: string): Promise<ScreenshotResult> {
+    // A bot-challenge page is never a thumbnail; the submitter can use an uploaded screenshot instead.
     const res = await this.take({
       url: targetUrl,
       format: 'png',
@@ -94,7 +95,7 @@ export class ScreenshotOneProvider implements ScreenshotProvider {
       full_page: 'false',
       ...COMMON,
       timeout: '60',
-    }, 65_000);
+    }, 65_000, CHALLENGE_TEXT.map((s): [string, string] => ['fail_if_content_contains', s]));
     const bytes = await readCapped(res, RESPONSE_BYTE_LIMIT);
     return { bytes, contentType: res.headers.get('content-type') ?? 'image/png' };
   }

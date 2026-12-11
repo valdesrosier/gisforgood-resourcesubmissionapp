@@ -10,7 +10,9 @@ const port = Number.parseInt(process.env.PORT || '', 10);
 const publicDirectory = resolve(__dirname, '../public');
 // The ArcGIS item context (up to 48 KB) plus a few past corrections (ADR-0007).
 const bodyLimit = 96 * 1024;
-const requestBodyTimeout = 15_000;
+// /api/extract may also carry up to 4 page screenshots of at most 1.5 MB each, base64-encoded (ADR-0010).
+const extractBodyLimit = 9 * 1024 * 1024;
+const requestBodyTimeout = 45_000;
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be a valid TCP port');
@@ -60,13 +62,13 @@ function sendBrowserConfiguration(response: ServerResponse): void {
   })};`);
 }
 
-async function readJSON(request: IncomingMessage): Promise<unknown> {
+async function readJSON(request: IncomingMessage, limit: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += bytes.length;
-    if (size > bodyLimit) throw new Error('request body is too large');
+    if (size > limit) throw new Error('request body is too large');
     chunks.push(bytes);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -76,22 +78,23 @@ function functionLogger(level: 'log' | 'warn' | 'error') {
   return (message: unknown) => console[level](typeof message === 'string' ? message : 'API operation failed');
 }
 
-async function invoke(handler: FunctionHandler, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function invoke(handler: FunctionHandler, request: IncomingMessage, response: ServerResponse, limit = bodyLimit): Promise<void> {
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST');
     sendJSON(response, 405, { error: 'POST required.' });
     return;
   }
   const contentLength = Number.parseInt(request.headers['content-length'] || '', 10);
-  if (Number.isFinite(contentLength) && contentLength > bodyLimit) {
+  if (Number.isFinite(contentLength) && contentLength > limit) {
     sendJSON(response, 413, { error: 'Request body is too large.' });
     return;
   }
   let body: unknown;
   try {
-    body = await readJSON(request);
-  } catch {
-    sendJSON(response, 400, { error: 'A valid JSON body is required.' });
+    body = await readJSON(request, limit);
+  } catch (err) {
+    const tooLarge = err instanceof Error && err.message === 'request body is too large';
+    sendJSON(response, tooLarge ? 413 : 400, { error: tooLarge ? 'Request body is too large.' : 'A valid JSON body is required.' });
     return;
   }
   const log = Object.assign(functionLogger('log'), {
@@ -161,7 +164,7 @@ const server = createServer(async (request, response) => {
     } else if (pathname === '/_config.js') {
       sendBrowserConfiguration(response);
     } else if (pathname === '/api/extract') {
-      await invoke(extract, request, response);
+      await invoke(extract, request, response, extractBodyLimit);
     } else if (pathname === '/api/screenshot') {
       await invoke(screenshot, request, response);
     } else if (pathname === '/api/linkcheck') {

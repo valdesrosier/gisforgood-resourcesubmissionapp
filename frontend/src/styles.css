@@ -1127,3 +1127,81 @@ body::before {
 .bulk-paste-row td {
   padding-top: 0;
 }
+
+/* Unreadable page fallback: screenshots or pasted text (ADR-0010). */
+.paste-body {
+  display: grid;
+  gap: 8px;
+}
+
+.choice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-pills legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.choice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.choice-pill input {
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.choice-pill.is-on {
+  border-color: var(--teal);
+  color: var(--text);
+}
+
+.choice-pill:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.shot-drop:focus-visible,
+.shot-drop.is-dragging {
+  border-color: var(--teal);
+  outline: none;
+}
+
+.shot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.shot-list li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.shot-list img {
+  width: 140px;
+  height: 96px;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: block;
+}

@@ -29,13 +29,18 @@ function base64ToBlob(b64: string, contentType: string): Blob {
  * corrections, /api/extract (or the submitter's pasted page text, ADR-0010), then a thumbnail (item thumbnail first, ScreenshotOne as the fallback).
  * Used by the single-link flow and by every bulk import row, so both draft identically.
  */
-export async function scanResource(url: string, token: string | undefined, pageText?: string | null): Promise<ScanResult> {
+export async function scanResource(
+  url: string,
+  token: string | undefined,
+  pageText?: string | null,
+  pageImages?: string[] | null,
+): Promise<ScanResult> {
   const prep = await prepareArcgis(url, token);
   const thumbToken = prep?.thumbnailNeedsToken ? token : undefined;
   // A few relevant past corrections (no usernames) teach the model; none when the table is unreadable.
   const feedback = await feedbackFor(url, prep?.itemType ?? null);
   const [res, itemThumb, early] = await Promise.all([
-    extractDraft(url, prep?.bundle, feedback, pageText),
+    extractDraft(url, prep?.bundle, feedback, pageText, pageImages),
     prep?.thumbnailUrl ? fetchItemThumbnail(prep.thumbnailUrl, thumbToken) : Promise.resolve(null),
     prep ? Promise.resolve(null) : captureScreenshot(url),
   ]);

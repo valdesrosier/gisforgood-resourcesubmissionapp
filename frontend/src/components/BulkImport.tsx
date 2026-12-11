@@ -5,7 +5,7 @@ import {
 } from '@shared/bulk';
 import type { BulkQueue } from '../bulk/useBulkQueue';
 import { readXlsx } from '../bulk/xlsx';
-import { PastePageText } from './PastePageText';
+import { UnreadableFallback } from './UnreadableFallback';
 
 const BUSY: readonly BulkStatus[] = ['queued', 'checking', 'scanning'];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -40,7 +40,7 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<BulkParseResult | null>(null);
   const [reading, setReading] = useState(false);
-  /** Row whose "Paste the page text" box is open. */
+  /** Row whose "Upload a screenshot" / "Paste the page text" box is open. */
   const [pasteFor, setPasteFor] = useState<string | null>(null);
   const counts = useMemo(() => summarize(queue.rows), [queue.rows]);
   const busy = queue.rows.some((r) => BUSY.includes(r.status));
@@ -192,7 +192,7 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                         <button type="button" className="btn btn--sm" onClick={() => queue.retry(r.id)}>Retry</button>
                       )}
                       {r.status === 'attention' && r.unreadable && pasteFor !== r.id && (
-                        <button type="button" className="btn btn--sm" onClick={() => setPasteFor(r.id)}>Paste page text</button>
+                        <button type="button" className="btn btn--sm" onClick={() => setPasteFor(r.id)}>Upload screenshot or paste text</button>
                       )}
                       {(r.status === 'dead' || (r.status === 'duplicate' && !r.draft)) && (
                         <button type="button" className="btn btn--sm" onClick={() => queue.scanAnyway(r.id)}>Scan anyway</button>
@@ -214,8 +214,12 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                     <tr className="bulk-paste-row">
                       <td />
                       <td colSpan={3}>
-                        <PastePageText compact url={r.url}
-                          onSubmit={(t) => { queue.pasteText(r.id, t); setPasteFor(null); }}
+                        <UnreadableFallback compact url={r.url}
+                          onSubmit={(c) => {
+                            if (c.kind === 'text') queue.pasteText(r.id, c.text);
+                            else queue.pasteScreenshots(r.id, c.shots);
+                            setPasteFor(null);
+                          }}
                           onCancel={() => setPasteFor(null)} />
                       </td>
                     </tr>
