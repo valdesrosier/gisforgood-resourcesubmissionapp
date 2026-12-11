@@ -80,19 +80,24 @@ Post-publish check (read-only):
 
 | View | Capabilities | Fields | Sharing |
 |---|---|---|---|
-| `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields | Everyone, plus "GIS for Good Shared" (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`), as for the legacy `_form` view |
-| Catalog (public) | **Query only** | All v6 fields and attachments. Leave out `Creator`, `Editor` (usernames), `evt_found_note` and `evt_new_note` | Everyone, plus the groups Experience Builder and Sal use |
+| `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields | Private, shared with "GIS for Good Resource Assistant - Submission Access" (`9186adcbd0934f028d64ba258c84501a`) and "GIS for Good Resource Assistant Group". **Not Everyone**: submitters sign in (ADR-0008) |
+| `_results` (duplicate check) | **Query only** (Extract turned off) | All v6 fields, including `Creator` / `Editor` | Same as `_form`. The app reads it with the submitter's token |
+| Catalog (public, outside this app) | **Query only** | All v6 fields and attachments. Leave out `Creator`, `Editor` (usernames), `evt_found_note` and `evt_new_note` | Everyone, plus the groups Experience Builder and Sal use |
 
 - **Status.** Survey123 created the `_form` view (item `fcf8cef6f6834351895fe06c419c15fb`). It already
   matches the table: capabilities `Create,Editing` (no Query, Update or Delete),
-  `enableNullGeometry: false`, point geometry, attachments. It is still private, so only its owner can
-  submit; share it at go-live. The app defaults to it.
-- Survey123 also created a `_results` view (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`, Query and
-  Extract, private). It isn't the catalog view: Survey123 manages it for survey results, it exposes
-  `Creator` / `Editor`, and it allows Extract. **The catalog view still needs creating** (the user
-  creates it); steps below.
+  `enableNullGeometry: false`, point geometry, attachments. The app defaults to it.
+- Survey123 also created the `_results` view (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`). Its
+  capabilities were changed from Query and Extract to **Query only**. It exposes `Creator` / `Editor`,
+  so group members can see who submitted each record; it is never shared with Everyone. The app's
+  **duplicate check** reads it (setting `ARCGIS_RESULTS_URL`, section 4): after a scan it lists related
+  catalog records (same or similar link, same section of the same website, similar name) and asks the
+  contributor to confirm before submitting. A signed-in user who can't read the view gets no check; the
+  submission is never blocked.
+- The **public catalog view** is the read surface for Experience Builder and Sal. This app doesn't use
+  it. It still needs creating (the user creates it); steps below.
 
-### Create the public catalog view
+### Create the public catalog view (for Experience Builder and Sal)
 
 1. Sign in to ArcGIS Online as the layer owner and open the source layer item
    ("GIS4Good Resource Submission", item `ec57d39d39c64e7caa66745c9dad64ac`).
@@ -119,12 +124,6 @@ Post-publish check (read-only):
 If the fields step doesn't appear when creating the view, hide the fields afterward: open the view item
 → **Visualization** tab → **Define view** (or **Set view definition**) → **Fields**, clear the four
 fields, then **Save**.
-
-The app's **duplicate check** reads this view (setting `ARCGIS_CATALOG_URL`, section 4). After a scan it
-lists related catalog records (same or similar link, same section of the same website, similar name)
-and asks the contributor to confirm before submitting. Until the view exists the app reads the
-`_results` view, which only its owner and admins can read; for everyone else the check is silently
-skipped. Once the view is created, set `ARCGIS_CATALOG_URL` to its `/0` URL.
 
 Other notes:
 - If a future survey has no `_form` view, create it from the layer item ("Create view layer") and set
@@ -175,18 +174,18 @@ How the app avoids duplicate events (it runs just before adding a new one):
 
 Both items, and the `G4G_AIFeedback` table (ADR-0007), are shared with "GIS for Good Resource Assistant
 Group" (`f73fe4a832f34e458f89c4b8fa0093e9`); `DRP_Events_public` is also shared with Everyone.
+`DRP_Events` and `G4G_AIFeedback` are also shared with "GIS for Good Resource Assistant - Submission
+Access" (`9186adcbd0934f028d64ba258c84501a`, ADR-0008), so its members can read and add events and
+save corrections.
 
 Remaining:
-- Make sure every submitter can read and add events: members of the group above can. To open it up
-  further, share `DRP_Events` with the groups that hold the `_form` view ("GIS for Good Shared"
-  `bc83dc2736c548aa91b03fe1bfabacc0`, "GIS For Good Resources" `eb6b95d5fa284190882798ce2f6b90c6`) or
-  with the organization. Don't share the editable table with Everyone; anonymous reads go through
-  `DRP_Events_public`.
+- Add every submitter to the Submission Access group. Don't share the editable table with Everyone;
+  anonymous reads go through `DRP_Events_public`.
 - The app uses the `DRP_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json` and
   `DEFAULT_EVENTS_URL` in `frontend/src/config.ts`), so nothing needs to be entered in the GC Apps
   Dashboard. Set `ARCGIS_EVENTS_URL` only to use a different table. The app writes to it.
-- The v6 XLSForm reads from `DRP_Events_public`, because the Survey123 form is shared with Everyone and
-  `pulldata("@layer")` only reads.
+- The v6 XLSForm reads from `DRP_Events_public`, because `pulldata("@layer")` only reads and the public
+  view needs no editing rights.
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
 table. When a Survey123 contributor enters a new GLIDE number, the event fields are stored only on
@@ -207,7 +206,7 @@ The v6 URLs and item IDs (section 1):
 |---|---|---|
 | This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | Nothing to set: defaults to the `_form` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` (`gcapps.json` default and `DEFAULT_LAYER_URL` in `frontend/src/config.ts`) |
 | This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `DRP_Events/FeatureServer/0` |
-| This app: duplicate check | `ARCGIS_CATALOG_URL` (`catalogUrl` in `_config.js`) | The public catalog view `/0` once created (section 2). Until then it defaults to the `_results` view, which only its owner and admins can read; for other submitters the check is skipped |
+| This app: duplicate check | `ARCGIS_RESULTS_URL` (`resultsUrl` in `_config.js`) | Nothing to set: defaults to the `_results` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0`, read with the submitter's token through the Submission Access group (section 2) |
 | This app: learning (ADR-0007) | `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) | Nothing to set: defaults to `G4G_AIFeedback/FeatureServer/0` (item `9ea9c47a45684a81b6b5fc893905c1e5`, `scripts/feedback-table/`) |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
@@ -241,23 +240,24 @@ dashboard still holds the legacy `_form` URL, clear it (the default applies) or 
 
 ## Deployment order
 
-1. Events and AI feedback tables: created and shared with "GIS for Good Resource Assistant Group"
-   (section 3). The app defaults to both. Share `DRP_Events` and `G4G_AIFeedback` (ADR-0007) with every
-   group whose members submit; without access, events can't be looked up or added, and corrections are
-   neither saved nor used.
+1. Events and AI feedback tables: created and shared with "GIS for Good Resource Assistant Group" and
+   the Submission Access group (section 3). The app defaults to both. Without access, events can't be
+   looked up or added, and corrections are neither saved nor used.
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
    **Done**: published and checked.
-3. Create the `_form` and catalog views (section 2). **`_form` done** (created by Survey123, matches);
-   the catalog view is still to create. Then set `ARCGIS_CATALOG_URL` to it for the duplicate check.
-4. Republish the v6 XLSForm over the existing survey in Survey123 Connect. **Needed again**: the
-   event lookup now reads `DRP_Events_public` (the old `G4G_Events_public` view was deleted, so the
-   published form can't find events until it is republished). Form-only: no layer change.
+3. Views (section 2): **`_form` and `_results` done** (created by Survey123; `_results` set to Query
+   only; both shared with the Submission Access group). The public catalog view for Experience Builder
+   and Sal is still to create; the app doesn't need it.
+4. Republish the v6 XLSForm over the existing survey in Survey123 Connect. **Done**: the event lookup
+   reads `DRP_Events_public`. Form-only: no layer change.
 5. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of
    the app if possible (section 4).
 6. **Go live:**
-   - Share the v6 survey and the `_form` view (section 2).
-   - Deploy the v6 app. It writes to the v6 `_form` view by default; clear any legacy
-     `ARCGIS_LAYER_URL` in the dashboard.
+   - Add submitters to the Submission Access group. The v6 survey, `_form` and `_results` are already
+     shared with it; don't share them with Everyone (submitters sign in, ADR-0008).
+   - Deploy the v6 app by merging to `main`: **every push to `main` deploys to production**
+     (`.github/workflows/deploy-gc-apps.yml`). It writes to the v6 `_form` view by default; clear any
+     legacy `ARCGIS_LAYER_URL` or `ARCGIS_CATALOG_URL` in the dashboard.
    - Switch Experience Builder, Sal and the survey links (section 4).
 7. **Later:** retrofit the legacy data when its export is supplied (section 5).
 

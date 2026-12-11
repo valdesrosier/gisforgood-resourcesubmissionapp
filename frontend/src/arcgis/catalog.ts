@@ -53,19 +53,20 @@ async function fetchCatalog(url: string): Promise<CatalogRecord[]> {
 let cache: { url: string; promise: Promise<CatalogRecord[] | null> } | null = null;
 
 /**
- * Catalog names, links and organizations for the duplicate check, read once per session (and again
- * after "Submit another", so a just-submitted resource is included). Resolves to null when the
- * catalog cannot be read (not configured, not shared with the user, or offline): the check is then
+ * Catalog names, links and organizations for the duplicate check, read from the `_results` view
+ * (ARCGIS_RESULTS_URL) with the signed-in submitter's token, once per session (and again after
+ * "Submit another", so a just-submitted resource is included). Resolves to null when the view
+ * cannot be read (not configured, not shared with the user, or offline): the check is then
  * skipped, never blocking a submission.
  */
 export function loadCatalog(refresh = false): Promise<CatalogRecord[] | null> {
-  const url = configuration.catalogUrl?.trim();
+  const url = configuration.resultsUrl?.trim();
   if (!url) return Promise.resolve(null);
   if (!cache || cache.url !== url || refresh) {
     cache = {
       url,
       promise: fetchCatalog(url).catch((err: unknown) => {
-        console.warn('Duplicate check skipped: could not read the catalog view.', err);
+        console.warn('Duplicate check skipped: could not read the results view.', err);
         return null;
       }),
     };

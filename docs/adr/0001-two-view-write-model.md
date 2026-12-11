@@ -1,4 +1,4 @@
-# ADR-0001 — Write to the submission view, read stays on the catalog view
+# ADR-0001 — Write to the submission view; the catalog view is read by ExB and Sal
 
 ## Status
 Accepted
@@ -15,11 +15,11 @@ view (and its attachment) appears in the catalog view.
 
 ## Decision
 This app **writes only to the `_form` submission view** (via client-side `applyEdits` + `addAttachment`).
-It never writes to the catalog view. When schema introspection or reference data is needed, it **reads
-from the catalog view**, which allows anonymous query.
+It never writes to the catalog view, and it doesn't read it either. The one read of catalog records, the
+duplicate check, goes to the Query-only `_results` view with the signed-in user's token (ADR-0008).
 
 ## Consequences
 - New submissions are structurally identical to Survey123 submissions, so downstream ExB/Sal consumers
   keep working unchanged.
-- Schema/encoding verification can be done anonymously against the catalog view without a token.
-- The two URLs are configuration; if Esri re-provisions the views, both must be updated.
+- The app needs no anonymous access to any view.
+- The view URLs are configuration; if Esri re-provisions the views, they must be updated.

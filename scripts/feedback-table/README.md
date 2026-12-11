@@ -4,7 +4,7 @@
 extractions use a few relevant corrections as guidance.
 
 **Created** (owner `vdesrosier_esriaiddev`, folder "GIS for Good Resource Hub"):
-`G4G_AIFeedback`, private (shared with "GIS for Good Resource Assistant Group"), item `9ea9c47a45684a81b6b5fc893905c1e5`:
+`G4G_AIFeedback`, private (shared with "GIS for Good Resource Assistant Group" and "GIS for Good Resource Assistant - Submission Access"), item `9ea9c47a45684a81b6b5fc893905c1e5`:
 `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_AIFeedback/FeatureServer/0`.
 The app uses it by default (`ARCGIS_FEEDBACK_URL`).
 
@@ -38,8 +38,9 @@ Run with ArcGIS Pro's Python (`arcgispro-py3`) for `--pro`.
 ## Sharing
 
 The table is private and shared with "GIS for Good Resource Assistant Group"
-(`f73fe4a832f34e458f89c4b8fa0093e9`), like `DRP_Events`. Share it with every group whose members
-submit, so they can save and read corrections. Never share it with Everyone.
+(`f73fe4a832f34e458f89c4b8fa0093e9`) and "GIS for Good Resource Assistant - Submission Access"
+(`9186adcbd0934f028d64ba258c84501a`, ADR-0008), like `DRP_Events`. Submitters in that group can save
+and read corrections. Never share it with Everyone.
 
 The table was first created as `G4G_Feedback` and recreated empty as `G4G_AIFeedback`; the old item
 was deleted.

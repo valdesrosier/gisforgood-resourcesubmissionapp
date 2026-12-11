@@ -53,7 +53,9 @@ The script reads the definition back and warns if a field or an index is missing
 
 The live `DRP_Events` table and `DRP_Events_public` view were created with this script
 (`--folder "GIS for Good Resource Hub" --group f73fe4a832f34e458f89c4b8fa0093e9 --public-view`): items
-`a22cd6cb05ed447da0bca2b452ee7797` and `1119a58cb1c447b78b7ed58d329d0492`. Explicitly
+`a22cd6cb05ed447da0bca2b452ee7797` and `1119a58cb1c447b78b7ed58d329d0492`. `DRP_Events` was later
+also shared with "GIS for Good Resource Assistant - Submission Access" (`9186adcbd0934f028d64ba258c84501a`,
+ADR-0008), so submitters can read and add events. Explicitly
 listing the editor-tracking fields in `add_to_definition` has not been tested against ArcGIS Online.
 If the script warns about them, check that editor tracking is on in the item settings.
 
