@@ -81,7 +81,7 @@ Post-publish check (read-only):
 | View | Capabilities | Fields | Sharing |
 |---|---|---|---|
 | `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields | Everyone, plus "GIS for Good Shared" (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`), as for the legacy `_form` view |
-| Catalog (public) | **Query only** | All v6 fields and attachments. Leave out `Creator` and `Editor` (usernames) | Everyone, plus the groups Experience Builder and Sal use |
+| Catalog (public) | **Query only** | All v6 fields and attachments. Leave out `Creator`, `Editor` (usernames), `evt_found_note` and `evt_new_note` | Everyone, plus the groups Experience Builder and Sal use |
 
 - **Status.** Survey123 created the `_form` view (item `fcf8cef6f6834351895fe06c419c15fb`). It already
   matches the table: capabilities `Create,Editing` (no Query, Update or Delete),
@@ -89,9 +89,38 @@ Post-publish check (read-only):
   submit; share it at go-live. The app defaults to it.
 - Survey123 also created a `_results` view (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`, Query and
   Extract, private). It isn't the catalog view: Survey123 manages it for survey results, it exposes
-  `Creator` / `Editor`, and it allows Extract. **The catalog view still needs creating**
-  ("Create view layer" on the source layer item): Query only, hide `Creator`, `Editor`,
-  `evt_found_note` and `evt_new_note`, then share as in the table.
+  `Creator` / `Editor`, and it allows Extract. **The catalog view still needs creating** (the user
+  creates it); steps below.
+
+### Create the public catalog view
+
+1. Sign in to ArcGIS Online as the layer owner and open the source layer item
+   ("GIS4Good Resource Submission", item `ec57d39d39c64e7caa66745c9dad64ac`).
+2. On the **Overview** tab, choose **Create View Layer** → **View layer**.
+3. Select the layer `Form_1` and choose **Next**.
+4. On the fields step (**Define fields** / **Fields**), clear these four fields and keep all the others:
+   `Creator`, `Editor`, `evt_found_note`, `evt_new_note`. Leave the filter empty, so every record
+   is included. Choose **Next**.
+5. Give it a title such as "GIS for Good Resource Catalog", pick the folder
+   ("GIS for Good Resource Hub"), and choose **Create**.
+6. On the new view item, open **Settings** → **Feature layer (hosted, view) settings**:
+   - Clear **Enable editing**, so the view is Query only (no Create, Update or Delete).
+   - Clear **Allow others to export to different formats**.
+   - Choose **Save**.
+7. Attachments: views inherit them from the source layer, and there is no switch to turn on. Keep them,
+   because Experience Builder and Sal read the thumbnails from them.
+8. **Share** → **Everyone (public)**, plus the groups that Experience Builder and Sal use.
+9. Check it in a private (signed-out) browser window:
+   - `<view URL>/0?f=json` shows `"capabilities": "Query"` and `"hasAttachments": true`.
+   - The field list has no `Creator`, `Editor`, `evt_found_note` or `evt_new_note`.
+   - `<view URL>/0/query?where=1=1&returnCountOnly=true&f=json` returns a count, not an error.
+10. Record the view's item ID and URL in section 4 (the Experience Builder, Sal and web map rows).
+
+If the fields step doesn't appear when creating the view, hide the fields afterward: open the view item
+→ **Visualization** tab → **Define view** (or **Set view definition**) → **Fields**, clear the four
+fields, then **Save**.
+
+Other notes:
 - If a future survey has no `_form` view, create it from the layer item ("Create view layer") and set
   the survey's submission URL to the view: XLSForm `settings` → `submission_url`, then republish.
 - The app's best-effort `thumbnailURL` patch is an update. On a Create-only view it is skipped. The
