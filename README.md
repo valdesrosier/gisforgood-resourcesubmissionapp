@@ -57,6 +57,15 @@ reviewed and submitted one by one in the normal review form; there is no "approv
 kept in the browser (IndexedDB), so a refresh or sign-out doesn't lose a batch. The XLSX reader uses
 `fflate` (no SheetJS).
 
+## Bot-protected pages
+
+Some sites (esri.com and fema.gov on Akamai, ifrc.org on Cloudflare, ReliefWeb and HDX on AWS WAF)
+refuse the server's direct fetch. The link check reports them as **"site blocks automated checks"**, not
+dead. `/api/extract` then reads the page through a real browser (ScreenshotOne `format=markdown`;
+about 9–17 s, one extra render, and challenged renders aren't charged). If the browser is challenged too, the app
+offers **"Paste the page text"** (single entry and each bulk row) and drafts from the pasted text. We
+don't solve CAPTCHAs or use proxy unlockers. See ADR-0010.
+
 The one-time migration of the legacy "GIS 4 Good" catalog is a script, not the app page:
 `scripts/legacy-migration/` (read-only review spreadsheet first; the load writes only with `--apply`
 after approval). See its README.

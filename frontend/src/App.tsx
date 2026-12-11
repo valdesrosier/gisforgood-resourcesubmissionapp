@@ -5,6 +5,8 @@ import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
 import { loadFeedback, saveFeedback } from './arcgis/feedback';
 import { scanResource } from './bulk/scan';
+import { ExtractError } from './api/client';
+import { PastePageText } from './components/PastePageText';
 import { useBulkQueue } from './bulk/useBulkQueue';
 import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
@@ -35,6 +37,8 @@ export default function App() {
   const [thumb, setThumb] = useState<{ blob: Blob; filename: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The API could not read the page; offer "Paste the page text" (ADR-0010). */
+  const [unreadable, setUnreadable] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [eventMode, setEventMode] = useState<EventMode>('pick');
   const [eventList, setEventList] = useState<EventList>({ status: 'idle' });
@@ -189,14 +193,15 @@ export default function App() {
     setPreviewUrl(image ? URL.createObjectURL(image.blob) : null);
   }
 
-  async function handleExtract() {
+  async function handleExtract(pageText?: string) {
     setError(null);
+    setUnreadable(false);
     setPhase('drafting');
     setScanned(null);
     setRelatedAck(false);
     startCatalogCheck();
     try {
-      const res = await scanResource(url, user?.token);
+      const res = await scanResource(url, user?.token, pageText);
       setDraft(res.draft);
       setAiDraft(res.draft);
       setItemType(res.itemType);
@@ -206,14 +211,19 @@ export default function App() {
       showThumb(res.thumb);
       setPhase('review');
     } catch (err: any) {
-      setError(err?.message ?? 'Extraction failed.');
+      if (err instanceof ExtractError && err.unreadable) {
+        setUnreadable(true);
+        setError(`We couldn't read that page. ${err.reason ?? ''} You can paste the page text below instead.`.replace(/\s+/g, ' '));
+      } else {
+        setError(err?.message ?? 'Extraction failed.');
+      }
       setPhase('entry');
     }
   }
 
   /** Clear the per-resource review state (draft, thumbnail, event, duplicate check, learning). */
   function clearReview() {
-    setDraft(emptyDraft()); setUrl(''); showThumb(null); setResult(null); setError(null);
+    setDraft(emptyDraft()); setUrl(''); showThumb(null); setResult(null); setError(null); setUnreadable(false);
     setShowErrors(false);
     setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
     prefilledGlide.current = null;
@@ -369,7 +379,7 @@ export default function App() {
                 type="url"
                 className="input"
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => { setUrl(e.target.value); setUnreadable(false); }}
                 placeholder="https://…"
               />
             </label>
@@ -377,12 +387,15 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn--primary btn--lg"
-                onClick={handleExtract}
+                onClick={() => void handleExtract()}
                 disabled={!/^https?:\/\//i.test(url)}
               >
                 Auto-draft from page →
               </button>
             </div>
+            {unreadable && (
+              <PastePageText url={url} onSubmit={(text) => void handleExtract(text)} onCancel={() => setUnreadable(false)} />
+            )}
           </div>
           <p className="bulk-entry">
             Have a list of links or a spreadsheet?{' '}

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  afterCheck, afterScan, afterScanError, BULK_CONCURRENCY, newRows, requeue, resumeRows,
+  afterCheck, afterScan, afterScanError, BULK_CONCURRENCY, newRows, requeue, resumeRows, withPastedText,
   type BulkInputRow, type BulkRow,
 } from '@shared/bulk';
 import type { ResourceDraft } from '@shared/draft';
 import type { SignedInUser } from '../auth/arcgisAuth';
-import { checkLink } from '../api/client';
+import { checkLink, ExtractError } from '../api/client';
 import { loadCatalog } from '../arcgis/catalog';
 import { scanResource, type Thumbnail } from './scan';
 import { clearBatch, loadBatch, loadThumb, saveBatch, saveThumb } from './store';
 
 function scanError(err: unknown): string {
+  if (err instanceof ExtractError && err.unreadable) {
+    return `The page could not be read. ${err.reason ?? ''} Paste the page text to draft it anyway.`.replace(/\s+/g, ' ');
+  }
   const msg = err instanceof Error ? err.message : String(err);
   const status = Number(/extract failed: (\d+)/.exec(msg)?.[1]);
   if (status === 502) return 'The page could not be read (the site may block automated access, or the page is empty).';
@@ -74,13 +77,15 @@ export function useBulkQueue(user: SignedInUser | null) {
       update(id, () => checked);
       if (!scan) return;
       try {
-        const res = await scanResource(start.url, token);
+        const res = await scanResource(start.url, token, start.pageText);
         await saveThumb(username, id, res.thumb).catch(() => undefined);
         update(id, (r) => (r.status === 'scanning'
           ? afterScan(r, { draft: res.draft, itemType: res.itemType, learnedFrom: res.learnedFrom, hasThumb: !!res.thumb, thumbNote: res.thumb ? null : 'No thumbnail could be captured; upload one in the review.' }, catalog)
           : r));
       } catch (err) {
-        update(id, (r) => (r.status === 'scanning' ? afterScanError(r, scanError(err)) : r));
+        update(id, (r) => (r.status === 'scanning'
+          ? afterScanError(r, scanError(err), err instanceof ExtractError && err.unreadable)
+          : r));
       }
     } finally {
       active.current.delete(id);
@@ -117,6 +122,8 @@ export function useBulkQueue(user: SignedInUser | null) {
     clear,
     retry: (id: string) => update(id, (r) => requeue(r)),
     scanAnyway: (id: string) => update(id, (r) => requeue(r, true)),
+    /** Scan again from page text the reviewer pasted (the API could not read the page). */
+    pasteText: (id: string, text: string) => update(id, (r) => withPastedText(r, text)),
     skip: (id: string) => update(id, (r) => ({ ...r, status: 'skipped', updated: Date.now() })),
     /** Undo a skip: back to review if it was drafted, else back to the queue. */
     restore: (id: string) => update(id, (r) => (r.draft

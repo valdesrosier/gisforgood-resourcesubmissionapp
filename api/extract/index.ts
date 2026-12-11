@@ -11,6 +11,8 @@ import { canonicalRegionCountry } from '../../shared/countries';
 import { normalizeDate } from '../../shared/dates';
 import { findGlideInText, isValidGlide, normalizeGlide } from '../../shared/glide';
 import { fetchPublicPage } from './publicFetch';
+import { screenshotOneFromEnv } from '../screenshot/screenshotProvider';
+import { cleanPastedText, MIN_PASTED_TEXT, readPage, type PageRead } from '../../shared/pageAccess';
 import {
   buildItemContext, formatForItemType, gatherArcgisItem, hubLookupHost, isAllowedArcgisApiUrl,
   resolveArcgisRef, resolveHubSite, sanitizeBundle, thumbnailUrlFor,
@@ -33,18 +35,6 @@ export function applyItemDefaults(draft: ResourceDraft, bundle: ArcgisBundle): v
   if (!draft.publication_yr && bundle.modified != null) {
     draft.publication_yr = new Date(bundle.modified).toISOString().slice(0, 10);
   }
-}
-
-/** Strip HTML to readable-ish text and cap length for the model. */
-function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 20000);
 }
 
 /** Re-validate every controlled-vocab code server-side, regardless of strict mode. */
@@ -192,26 +182,41 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
     return;
   }
 
-  const [pageResult, arcgis] = await Promise.all([
-    fetchPublicPage(url)
-      .then(async (page) => {
-        if (!page.ok) throw new Error(`fetch ${page.status}`);
-        return htmlToText(await page.text());
-      })
-      .catch((err) => {
-        context.log.warn('extract: page fetch failed', err);
-        return null;
-      }),
-    enrichFromArcgis(url, req.body?.arcgis).catch((err) => {
-      context.log.warn('extract: ArcGIS enrichment failed', err);
-      return { bundle: null, notPublic: false } as ArcgisEnrichment;
-    }),
-  ]);
-  if (pageResult == null && !arcgis.bundle) {
-    context.res = { status: 502, body: { error: 'Could not fetch the page.' } };
+  const pasted = cleanPastedText(req.body?.pageText);
+  if (req.body?.pageText != null && !pasted) {
+    context.res = { status: 400, body: { error: `Paste at least ${MIN_PASTED_TEXT} characters of the page text.` } };
     return;
   }
-  const text = pageResult ?? '';
+
+  const arcgisPromise = enrichFromArcgis(url, req.body?.arcgis).catch((err) => {
+    context.log.warn('extract: ArcGIS enrichment failed', err);
+    return { bundle: null, notPublic: false } as ArcgisEnrichment;
+  });
+  const renderer = screenshotOneFromEnv();
+  const [page, arcgis] = await Promise.all([
+    pasted
+      ? Promise.resolve<PageRead>({ text: pasted, source: 'pasted', protection: null, reason: null })
+      : readPage(url, {
+          direct: async (target) => {
+            const res = await fetchPublicPage(target);
+            return { status: res.status, headers: res.headers, body: await res.text() };
+          },
+          render: renderer ? (target) => renderer.renderMarkdown(target) : null,
+          // ArcGIS apps are JavaScript shells by design; their item context replaces the page text.
+          shouldRender: async () => !(await arcgisPromise).bundle,
+          log: (msg) => context.log.warn(`extract: ${msg}`),
+        }),
+    arcgisPromise,
+  ]);
+  if (page.source === 'rendered') context.log.info(`extract: read through the rendered-page fallback (${page.protection ?? 'thin page'})`);
+  if (page.text == null && !arcgis.bundle) {
+    context.res = {
+      status: 502,
+      body: { error: 'Could not read the page.', code: 'unreadable', reason: page.reason, protection: page.protection },
+    };
+    return;
+  }
+  const text = page.text ?? '';
   const itemContext = arcgis.bundle ? buildItemContext(arcgis.bundle) : null;
   // Past corrections come from the browser (the table is private and the API holds no ArcGIS
   // credential); they are rebuilt from whitelisted fields, re-ranked here with the actual item type,
@@ -254,7 +259,7 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
             `URL: ${url}`,
             itemContext,
             guidance,
-            `PAGE TEXT:\n${pageText || '(no readable page text)'}`,
+            `${page.source === 'pasted' ? 'PAGE TEXT (pasted by the submitter from the page)' : 'PAGE TEXT'}:\n${pageText || '(no readable page text)'}`,
           ].filter(Boolean).join('\n\n'),
         },
       ],
@@ -275,6 +280,8 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
         draft,
         /** Past corrections included in the prompt. */
         learnedFrom: guidance?.match(/^Correction \d+/gm)?.length ?? 0,
+        /** Where the page text came from: the page itself, a real browser (bot-protected site), or the submitter. */
+        pageSource: page.source,
         arcgis: bundle || arcgis.notPublic
           ? {
               itemId: bundle?.itemId ?? null,

@@ -1105,3 +1105,25 @@ body::before {
 .actions--center {
   justify-content: center;
 }
+.paste-text {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.paste-text .actions {
+  margin-top: 0;
+  align-items: center;
+}
+
+.paste-text--compact {
+  margin-top: 8px;
+  padding-top: 8px;
+  min-width: 280px;
+}
+
+.bulk-paste-row td {
+  padding-top: 0;
+}

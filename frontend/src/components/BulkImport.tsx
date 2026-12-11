@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   BULK_MAX_ROWS, STATUS_LABEL, canReview, parseCsv, parsePastedList, parseTable, summarize,
   type BulkParseResult, type BulkRow, type BulkStatus,
 } from '@shared/bulk';
 import type { BulkQueue } from '../bulk/useBulkQueue';
 import { readXlsx } from '../bulk/xlsx';
+import { PastePageText } from './PastePageText';
 
 const BUSY: readonly BulkStatus[] = ['queued', 'checking', 'scanning'];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -39,6 +40,8 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<BulkParseResult | null>(null);
   const [reading, setReading] = useState(false);
+  /** Row whose "Paste the page text" box is open. */
+  const [pasteFor, setPasteFor] = useState<string | null>(null);
   const counts = useMemo(() => summarize(queue.rows), [queue.rows]);
   const busy = queue.rows.some((r) => BUSY.includes(r.status));
 
@@ -156,7 +159,8 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                 const href = safeLink(r.url);
                 const title = r.draft?.resource_name || r.name;
                 return (
-                  <tr key={r.id} className={r.status === 'submitted' || r.status === 'skipped' ? 'bulk-row--finished' : undefined}>
+                  <Fragment key={r.id}>
+                  <tr className={r.status === 'submitted' || r.status === 'skipped' ? 'bulk-row--finished' : undefined}>
                     <td className="bulk-line">{r.line}</td>
                     <td className="bulk-resource">
                       {title && <div className="bulk-name">{title}</div>}
@@ -187,6 +191,9 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                       {r.status === 'attention' && (
                         <button type="button" className="btn btn--sm" onClick={() => queue.retry(r.id)}>Retry</button>
                       )}
+                      {r.status === 'attention' && r.unreadable && pasteFor !== r.id && (
+                        <button type="button" className="btn btn--sm" onClick={() => setPasteFor(r.id)}>Paste page text</button>
+                      )}
                       {(r.status === 'dead' || (r.status === 'duplicate' && !r.draft)) && (
                         <button type="button" className="btn btn--sm" onClick={() => queue.scanAnyway(r.id)}>Scan anyway</button>
                       )}
@@ -203,6 +210,17 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                       </div>
                     </td>
                   </tr>
+                  {pasteFor === r.id && r.status === 'attention' && (
+                    <tr className="bulk-paste-row">
+                      <td />
+                      <td colSpan={3}>
+                        <PastePageText compact url={r.url}
+                          onSubmit={(t) => { queue.pasteText(r.id, t); setPasteFor(null); }}
+                          onCancel={() => setPasteFor(null)} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

@@ -18,8 +18,9 @@ model gateway (APIM) and ScreenshotOne are rate-limited and paid per call.
   **50 rows** per batch (`BULK_MAX_ROWS`); a larger batch is rejected with a message, not truncated.
 - **Pre-check before any AI work:** URLs are normalized and exact duplicates within the batch dropped;
   each link is checked once by `/api/linkcheck` (the browser can't, because of CORS). Dead links
-  (no DNS, 404/410, soft 404 pages) are flagged and not scanned; blocked or unreachable sites need
-  attention and can be scanned anyway. Exact matches in the catalog (the duplicate check against
+  (no DNS, 404/410, soft 404 pages) are flagged and not scanned; unreachable sites need attention and
+  can be scanned anyway. Bot-protected sites are scanned normally through the real-browser fallback,
+  with a paste box if that fails too (ADR-0010). Exact matches in the catalog (the duplicate check against
   `_results`) are flagged as duplicates without a scan.
 - **Scan:** each remaining row goes through the existing `/api/extract` (ArcGIS item path, learned
   corrections included) and screenshot thumbnail, **two at a time** (`BULK_CONCURRENCY`), from the

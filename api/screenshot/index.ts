@@ -1,5 +1,5 @@
 import type { AzureFunction, Context, HttpRequest } from '@azure/functions';
-import { ScreenshotOneProvider } from './screenshotProvider';
+import { screenshotOneFromEnv } from './screenshotProvider';
 
 /**
  * POST { url } -> { image: base64, contentType } so the client can feed addAttachment.
@@ -13,13 +13,12 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
     return;
   }
 
-  const accessKey = process.env.SCREENSHOTONE_ACCESS_KEY;
-  if (!accessKey) {
+  const provider = screenshotOneFromEnv();
+  if (!provider) {
     context.res = { status: 200, body: { image: null, error: 'Screenshot provider not configured.' } };
     return;
   }
 
-  const provider = new ScreenshotOneProvider(accessKey, process.env.SCREENSHOTONE_SIGNING_SECRET || undefined);
   try {
     const { bytes, contentType } = await provider.capture(url);
     context.res = { status: 200, body: { image: bytes.toString('base64'), contentType } };

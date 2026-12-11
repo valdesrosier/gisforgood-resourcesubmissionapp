@@ -15,7 +15,8 @@ const httpTrigger: AzureFunction = async (context: Context, req: HttpRequest): P
   let outcome: LinkOutcome;
   try {
     const page = await fetchPublicPage(url);
-    outcome = { kind: 'response', status: page.status, body: page.ok ? await page.text() : '' };
+    // Error bodies are kept too: a bot-protection interstitial identifies itself there.
+    outcome = { kind: 'response', status: page.status, body: await page.text(), headers: page.headers };
   } catch (err: any) {
     outcome = { kind: 'error', message: String(err?.message ?? err) };
   }

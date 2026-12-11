@@ -49,6 +49,9 @@ When code or issues name a concept, use the term as defined here.
   into a draft and then reviewed and submitted on its own; there is no "approve all" (ADR-0009).
 - **Dead link** — a batch link that doesn't exist (no DNS, 404/410 or a "page not found" page). It is
   flagged before any AI work. A site that refuses the check (403, 429, 5xx) is not a dead link.
+- **Bot-protected site** — a site whose bot management (Akamai, Cloudflare, AWS WAF…) refuses the
+  server's fetch. The scan reads it through a real browser, and if that is challenged too, the
+  submitter pastes the page text (ADR-0010).
 - **Legacy record** — a record of the retired "GIS 4 Good" layer, moved to v6 only through the
   reviewed migration spreadsheet (`scripts/legacy-migration/`).
 

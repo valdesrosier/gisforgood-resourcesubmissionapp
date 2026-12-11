@@ -254,6 +254,10 @@ export interface BulkRow {
   thumbNote: string | null;
   objectId: number | null;
   attempts: number;
+  /** The scan could not read the page; the reviewer can paste its text (ADR-0010). */
+  unreadable?: boolean;
+  /** Page text the reviewer pasted; the scan drafts from it instead of fetching the page. */
+  pageText?: string | null;
   updated: number;
 }
 
@@ -289,8 +293,8 @@ export const isSameLink = (m: RelatedMatch) => m.score >= 100;
 /**
  * After the link and duplicate checks: decide whether the row is worth an AI scan.
  * Dead/invalid links and records already in the catalog under the same link stop here unless the
- * reviewer chose "Scan anyway". Blocked or unreachable links are still scanned: ArcGIS items and many
- * bot-protected sites can still be drafted, and a failed fetch costs no LLM call.
+ * reviewer chose "Scan anyway". Blocked, protected or unreachable links are still scanned: ArcGIS items
+ * and bot-protected sites can still be drafted (ADR-0010), and a failed fetch costs no LLM call.
  */
 export function afterCheck(row: BulkRow, link: LinkCheckResult, catalog: readonly CatalogRecord[] | null):
   { row: BulkRow; scan: boolean } {
@@ -315,10 +319,13 @@ export function afterScan(
     ? findRelated({ url: row.url, name: scan.draft.resource_name || row.name, organization: scan.draft.organization }, catalog)
     : row.related;
   const notes: string[] = [];
-  if (row.link && row.link.verdict !== 'ok') notes.push(row.link.reason);
+  // A protected site that the browser fallback read is not worth a note; other refusals are.
+  if (row.link && row.link.verdict !== 'ok' && row.link.verdict !== 'protected') notes.push(row.link.reason);
   if (catalog == null) notes.push('The duplicate check could not read the catalog.');
   return {
     ...row,
+    unreadable: false,
+    pageText: undefined,
     draft: scan.draft,
     aiDraft: scan.draft,
     itemType: scan.itemType,
@@ -335,9 +342,14 @@ export function afterScan(
   };
 }
 
-export function afterScanError(row: BulkRow, error: string): BulkRow {
-  const linkNote = row.link && row.link.verdict !== 'ok' ? ` Link check: ${row.link.reason}` : '';
-  return { ...row, status: 'attention', message: `${error}${linkNote}`, attempts: row.attempts + 1, updated: Date.now() };
+export function afterScanError(row: BulkRow, error: string, unreadable = false): BulkRow {
+  const linkNote = row.link && row.link.verdict !== 'ok' && !unreadable ? ` Link check: ${row.link.reason}` : '';
+  return { ...row, status: 'attention', message: `${error}${linkNote}`, unreadable, attempts: row.attempts + 1, updated: Date.now() };
+}
+
+/** "Paste the page text": scan again from the pasted text (forced past the link check). */
+export function withPastedText(row: BulkRow, pageText: string): BulkRow {
+  return { ...requeue(row, true), pageText, unreadable: false };
 }
 
 /** "Retry" or "Scan anyway": back to the queue, keeping the reviewer's decision to force a scan. */

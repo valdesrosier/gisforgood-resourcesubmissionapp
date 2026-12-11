@@ -1,3 +1,5 @@
+import { botProtection, type HeaderBag } from './pageAccess';
+
 /**
  * Link pre-check for bulk import (ADR-0009). The API fetches each URL once (the browser cannot, because
  * of CORS) and this pure function turns the outcome into a verdict the queue can act on.
@@ -7,10 +9,12 @@
  *   with 200). Typical of made-up links in LLM-generated lists. No AI work is spent on it.
  * - blocked: the site answered but refused or failed (401/403/429/5xx). The page may well exist (bot
  *   protection, rate limits), so the row needs attention rather than being called dead.
+ * - protected: a bot-protection service (Akamai, Cloudflare, ...) refused the automated check. The page
+ *   almost certainly exists; the scan reads it through a real browser (ADR-0010).
  * - unreachable: timeout or connection error. Possibly temporary; retry later.
  * - invalid: not a public http(s) URL.
  */
-export type LinkVerdict = 'ok' | 'dead' | 'blocked' | 'unreachable' | 'invalid';
+export type LinkVerdict = 'ok' | 'dead' | 'blocked' | 'protected' | 'unreachable' | 'invalid';
 
 export interface LinkCheckResult {
   verdict: LinkVerdict;
@@ -23,7 +27,7 @@ export interface LinkCheckResult {
 }
 
 export type LinkOutcome =
-  | { kind: 'response'; status: number; body: string }
+  | { kind: 'response'; status: number; body: string; headers?: HeaderBag }
   | { kind: 'error'; message: string };
 
 const SOFT_404 = [
@@ -79,6 +83,13 @@ export function classifyLink(outcome: LinkOutcome): LinkCheckResult {
     return { verdict: 'unreachable', status: null, reason: 'Could not connect to the site.', title: null };
   }
   const { status, body } = outcome;
+  const protection = botProtection(status, outcome.headers, body);
+  if (protection)
+    return {
+      verdict: 'protected', status,
+      reason: `The site blocks automated checks (${protection} bot protection${status >= 200 && status < 300 ? '' : `, HTTP ${status}`}); the scan reads it through a real browser.`,
+      title: null,
+    };
   if (status >= 200 && status < 300) {
     const title = pageTitle(body);
     if (isSoft404(title))
