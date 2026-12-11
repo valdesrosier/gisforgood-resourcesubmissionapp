@@ -94,7 +94,9 @@ Remaining:
   (`bc83dc2736c548aa91b03fe1bfabacc0`) and "GIS For Good Resources" (`eb6b95d5fa284190882798ce2f6b90c6`).
   Share the table with those two groups, or with the organization. Don't share the editable table with
   Everyone; anonymous reads go through `G4G_Events_public`.
-- Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard to the `G4G_Events` table URL. The app writes to it.
+- The app uses the `G4G_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json` and
+  `DEFAULT_EVENTS_URL` in `frontend/src/config.ts`), so nothing needs to be entered in the GC Apps
+  Dashboard. Set `ARCGIS_EVENTS_URL` only to use a different table. The app writes to it.
 - The v6 XLSForm reads from `G4G_Events_public`, because the Survey123 form is shared with Everyone and
   `pulldata("@layer")` only reads.
 
@@ -114,8 +116,8 @@ The new URLs and item IDs exist only after publishing. Record them here.
 
 | Consumer | Setting | New value |
 |---|---|---|
-| This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`frontend/.env.example` `VITE_LAYER_URL` for local dev) | v6 `_form` view `/0` |
-| This app: Events | `ARCGIS_EVENTS_URL` | `G4G_Events/FeatureServer/0` |
+| This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | v6 `_form` view `/0` |
+| This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `G4G_Events/FeatureServer/0` |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link (`survey123.arcgis.com/share/<form item id>`) | v6 survey |
 | Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link |
@@ -147,7 +149,8 @@ The app writes v6 fields only, so `ARCGIS_LAYER_URL` must point at the v6 `_form
 
 ## Deployment order
 
-1. Events table: created (section 3). Share `G4G_Events` and set `ARCGIS_EVENTS_URL`.
+1. Events table: created (section 3). Share `G4G_Events` with the two groups or the organization. The
+   app already defaults to it.
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
 3. Create the `_form` and catalog views (section 2).
 4. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of

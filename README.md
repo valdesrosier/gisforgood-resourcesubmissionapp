@@ -58,7 +58,8 @@ HOST=127.0.0.1 PORT=3000 node api/dist/api/server.js
 
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
 `ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`), and
-`ARCGIS_EVENTS_URL` (the Events table `/0`; while blank, DRP submissions are blocked). These
+`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table, so set it only to
+use a different table). These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:

@@ -181,7 +181,7 @@ def main() -> None:
             item.sharing.groups.add(group)
 
     print(f"\nEvents service item: {item.homepage}")
-    print(f"Events table URL (set ARCGIS_EVENTS_URL and the XLSForm EVENTS_URL to this): {events.url}")
+    print(f"Events table URL (the app's default ARCGIS_EVENTS_URL; update gcapps.json, frontend/src/config.ts and the XLSForm EVENTS_URL if it differs): {events.url}")
 
     if args.public_view:
         view = flc.manager.create_view(name=f"{args.name}_public", capabilities="Query")

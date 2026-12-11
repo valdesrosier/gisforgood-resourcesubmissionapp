@@ -54,8 +54,10 @@ If the script warns about them, check that editor tracking is on in the item set
 
 ## After running
 
-1. Set `ARCGIS_EVENTS_URL` in the GC Apps Dashboard (or `VITE_EVENTS_URL` for local dev) to the printed
-   table URL (`…/FeatureServer/0`). While it is blank, the app blocks DRP submissions.
+1. The app uses the `G4G_Events` table by default (`ARCGIS_EVENTS_URL` default in `gcapps.json`, and
+   `DEFAULT_EVENTS_URL` in `frontend/src/config.ts`). If you create a table at a different URL, set
+   `ARCGIS_EVENTS_URL` in the GC Apps Dashboard (or `eventsUrl` in `frontend/public/_config.js` for
+   local dev) to the printed table URL (`…/FeatureServer/0`).
 2. `EVENTS_URL` in `scripts/xlsform_v5_to_v6.py` points at the read-only `G4G_Events_public` view (the
    form only reads events). Rerun the script to regenerate `docs/schema/G4G v6.xlsx`, then republish the
    Survey123 form.

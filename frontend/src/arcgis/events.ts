@@ -5,7 +5,7 @@ import { eventAttributes, type EventRecord } from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { configuration } from '../config';
 
-/** The Events hosted table (ADR-0005), or null while its URL is not configured. */
+/** The Events hosted table (ADR-0005); defaults to G4G_Events, null only if the URL is somehow empty. */
 function eventsTable(): FeatureLayer | null {
   const url = configuration.eventsUrl?.trim();
   return url ? new FeatureLayer({ url }) : null;

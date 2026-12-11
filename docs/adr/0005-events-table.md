@@ -19,8 +19,9 @@ Experience Builder and Sal read one flat layer and can't join tables.
   **`glide_number`** (no internal fallback). The format is validated with
   `^[A-Z]{2}-\d{4}-\d{6}-[A-Z]{3}$`.
 - A new hosted **Events table** holds one row per GLIDE number (unique index): hazard type, name, start
-  date, description, ISO3 country. Its URL is configuration (`ARCGIS_EVENTS_URL` / `_config.js`
-  `eventsUrl`). It is created by `scripts/events-table/create_events_table.py`.
+  date, description, ISO3 country. Its URL defaults to the `G4G_Events` table and can be overridden
+  (`ARCGIS_EVENTS_URL` / `_config.js` `eventsUrl`). It is created by
+  `scripts/events-table/create_events_table.py`.
 - The app looks up the GLIDE number:
   - **Found:** the event fields are filled in and read-only.
   - **Not found:** the contributor enters the event. The hazard is prefilled from the GLIDE prefix and the
@@ -32,7 +33,6 @@ Experience Builder and Sal read one flat layer and can't join tables.
   `event_desc`) so consumers need no join. The event's hazard is prefilled into `hzrd_type`
   (`select_own`) and stays editable.
 - DRP resources always get `drpHub_visibility = yes`.
-- While `eventsUrl` is blank, the app blocks DRP submissions instead of writing unverified events.
 - The XLSForm reads the table with `pulldata("@layer", "getRecord", …)`.
 
 ## Consequences
