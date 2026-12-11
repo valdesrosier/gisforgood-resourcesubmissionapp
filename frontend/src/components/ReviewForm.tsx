@@ -9,20 +9,12 @@ import {
 } from '@shared/conditionals';
 import { countryForIso3, REGION_COUNTRY } from '@shared/countries';
 import { HUB_FIELDS, type ResourceDraft } from '@shared/draft';
-import { withEventHazard, type EventRecord } from '@shared/events';
+import { eventLabel, withEventHazard, type EventDuplicate, type EventRecord } from '@shared/events';
 import { normalizeGlide } from '@shared/glide';
 import type { DraftIssue } from '@shared/validate';
 import { Combobox, DateField, MultiSelectField, SelectField, TextField, type ComboOption } from './fields';
 import { eventOption, hazardLabel } from './comboFilter';
 
-/** State of the GLIDE lookup against the Events table (ADR-0005). */
-export type EventLookup =
-  | { status: 'idle' }
-  | { status: 'unconfigured' }
-  | { status: 'searching'; glide: string }
-  | { status: 'found'; glide: string; event: EventRecord; alreadyRegistered?: boolean }
-  | { status: 'new'; glide: string }
-  | { status: 'error'; glide: string; message: string };
 
 /** Pick a registered disaster, or register a new one on submit. */
 export type EventMode = 'pick' | 'new';
@@ -63,28 +55,39 @@ const SUBSET_LABELS: Record<string, string> = {
 export function ReviewForm(props: {
   draft: ResourceDraft;
   onChange: (patch: Partial<ResourceDraft>) => void;
-  eventLookup: EventLookup;
+  /** False when no Events table URL is configured (DRP resources cannot be submitted). */
+  eventsConfigured: boolean;
   eventMode: EventMode;
   onEventMode: (mode: EventMode) => void;
   eventList: EventList;
+  /** The registered disaster picked in 'pick' mode. */
+  pickedEvent: EventRecord | null;
+  onPickEvent: (event: EventRecord | null) => void;
+  /** Explains an automatic selection (for example a GLIDE number typed as new that is already registered). */
+  eventNotice: string | null;
+  /** In 'new' mode: a registered disaster the new one would duplicate. */
+  eventDuplicate: EventDuplicate | null;
   issues: DraftIssue[];
   showErrors: boolean;
   onSubmit: () => void;
   submitting: boolean;
 }) {
-  const { draft: d, onChange, eventLookup, eventMode, onEventMode, eventList, issues, showErrors, onSubmit, submitting } = props;
+  const {
+    draft: d, onChange, eventsConfigured, eventMode, onEventMode, eventList, pickedEvent, onPickEvent, eventNotice,
+    eventDuplicate, issues, showErrors, onSubmit, submitting,
+  } = props;
   const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
     onChange({ [k]: v } as Partial<ResourceDraft>);
   const err = (field: DraftIssue['field']) =>
     showErrors ? issues.find((i) => i.field === field)?.message : undefined;
   const drp = isDrp(d);
-  const found = eventLookup.status === 'found' ? eventLookup.event : null;
-  const eventOptions = useMemo(() => {
-    const events = eventList.status === 'ready' ? eventList.events : [];
-    // A disaster found by direct lookup (newer than the loaded list) is still offered as selected.
-    const all = found && !events.some((e) => e.glide_number === found.glide_number) ? [found, ...events] : events;
-    return all.map(eventOption);
-  }, [eventList, found]);
+  const events = useMemo(() => {
+    const listed = eventList.status === 'ready' ? eventList.events : [];
+    // A picked disaster missing from the loaded list is still offered as selected.
+    return pickedEvent && !listed.some((e) => e.id === pickedEvent.id) ? [pickedEvent, ...listed] : listed;
+  }, [eventList, pickedEvent]);
+  const eventOptions = useMemo(() => events.map(eventOption), [events]);
+  const pickedValue = pickedEvent ? eventOption(pickedEvent).value : null;
 
   return (
     <div>
@@ -106,13 +109,19 @@ export function ReviewForm(props: {
         {drp && (
           <div className="subpanel">
             <h4 className="subpanel-title">Disaster event (DRP)</h4>
-            {eventMode === 'pick' ? (
+            {!eventsConfigured ? (
+              <p className="field-error" role="alert">
+                The Events table is not configured yet, so DRP resources cannot be submitted. Ask an administrator to set
+                the Events table URL.
+              </p>
+            ) : eventMode === 'pick' ? (
               <>
-                <Combobox id="glide-picker" label="Disaster (GLIDE number)" required value={d.glide_number}
+                <Combobox id="glide-picker" label="Disaster" required value={pickedValue}
                   options={eventOptions} loading={eventList.status === 'loading'}
-                  placeholder="Search by GLIDE number or disaster name…"
+                  placeholder="Search by disaster name or GLIDE number…"
                   emptyMessage="No disasters yet. Use “Submit a new disaster” to register the first one."
-                  onChange={(v) => set('glide_number')(v)} error={err('glide_number')}
+                  onChange={(v) => onPickEvent(events.find((e) => eventOption(e).value === v) ?? null)}
+                  error={err('glide_number')}
                   hint="One disaster per resource. Pick it from the registered disasters." />
                 {eventList.status === 'error' ? (
                   <p className="field-error" role="alert">Could not load the registered disasters: {eventList.message}</p>
@@ -123,8 +132,8 @@ export function ReviewForm(props: {
                     + Submit a new disaster
                   </button>
                 </div>
-                <EventStatus lookup={eventLookup} />
-                {eventLookup.status === 'found' && <EventCard event={eventLookup.event} />}
+                {eventNotice && <p className="help">{eventNotice}</p>}
+                {pickedEvent && <EventCard event={pickedEvent} />}
               </>
             ) : (
               <>
@@ -134,22 +143,32 @@ export function ReviewForm(props: {
                     Choose a registered disaster instead
                   </button>
                 </div>
-                <TextField label="GLIDE number" required maxLength={len('glide_number')} value={d.glide_number}
+                <TextField label="GLIDE number (optional)" maxLength={len('glide_number')} value={d.glide_number}
                   placeholder="EQ-2023-000015-TUR"
-                  onChange={(v) => set('glide_number')(v == null ? null : normalizeGlide(v))}
+                  onChange={(v) => set('glide_number')(v == null ? null : normalizeGlide(v) || null)}
                   error={err('glide_number')}
-                  hint="Format XX-YYYY-NNNNNN-ISO. Look it up at glidenumber.net." />
-                <EventStatus lookup={eventLookup} />
+                  hint="Format XX-YYYY-NNNNNN-ISO; look it up at glidenumber.net. Leave blank if the disaster has no GLIDE number." />
                 <SelectField label="Event hazard type" required options="hzrd_type" value={d.event_hzrd_type}
                   error={err('event_hzrd_type')} onChange={(v) => onChange(withEventHazard(d, v))}
-                  hint="Prefilled from the GLIDE number's two-letter hazard code." />
+                  hint="Prefilled from the GLIDE number's two-letter hazard code when there is one." />
                 <TextField label="Event name" required maxLength={len('event_name')} value={d.event_name}
                   onChange={set('event_name')} error={err('event_name')}
                   hint="Plain English: hazard, place, month and year, for example 'Earthquake, Herat province, October 2023'." />
-                <DateField label="Event start date" required value={d.event_start_date}
+                {eventDuplicate && (
+                  <div className="notice" role="status">
+                    <span>
+                      “{eventLabel(eventDuplicate.event)}” ({[hazardLabel(eventDuplicate.event.hzrd_type), eventDuplicate.event.event_start_date].filter(Boolean).join(', ')})
+                      is already registered. Use it instead of creating the same disaster twice; it is reused automatically when you submit.
+                    </span>
+                    <button type="button" className="btn btn--sm" onClick={() => onPickEvent(eventDuplicate.event)}>
+                      Use the registered disaster
+                    </button>
+                  </div>
+                )}
+                <DateField label="Event start date" value={d.event_start_date}
                   onChange={set('event_start_date')} error={err('event_start_date')}
-                  hint="Date of onset, or of the forecast trigger for anticipatory action." />
-                <TextField label="Event description" required multiline maxLength={len('event_desc')}
+                  hint="Date of onset, or of the forecast trigger for anticipatory action. Leave blank if unknown." />
+                <TextField label="Event description" multiline maxLength={len('event_desc')}
                   value={d.event_desc} onChange={set('event_desc')} error={err('event_desc')}
                   hint="Two or three sentences: what happened, where, when, and the scale of impact." />
               </>
@@ -288,30 +307,6 @@ export function ReviewForm(props: {
       </div>
     </div>
   );
-}
-
-function EventStatus({ lookup }: { lookup: EventLookup }) {
-  switch (lookup.status) {
-    case 'unconfigured':
-      return (
-        <p className="field-error" role="alert">
-          The Events table is not configured yet, so DRP resources cannot be submitted. Ask an administrator to set
-          the Events table URL.
-        </p>
-      );
-    case 'searching':
-      return <p className="help">Looking up {lookup.glide}…</p>;
-    case 'found':
-      return lookup.alreadyRegistered ? (
-        <p className="help">{lookup.glide} is already registered, so it was selected. Its details are below.</p>
-      ) : null;
-    case 'new':
-      return <p className="help">{lookup.glide} is not registered yet. Enter the event details; the event is created when you submit.</p>;
-    case 'error':
-      return <p className="field-error" role="alert">Could not look up {lookup.glide}: {lookup.message}</p>;
-    default:
-      return null;
-  }
 }
 
 /** Read-only details of the selected registered disaster. */

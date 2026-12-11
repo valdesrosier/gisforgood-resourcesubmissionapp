@@ -1,8 +1,9 @@
 """Create the G4G Events hosted table (ADR-0005). Run by a catalog administrator; never run in CI.
 
-The table is the registry of Disaster Response Program (DRP) disaster events, keyed by GLIDE number.
-The submission app looks events up by GLIDE number and adds a row when a contributor registers a
-new event; Survey123 reads it with pulldata("@layer").
+The table is the registry of Disaster Response Program (DRP) disaster events, one row per event, keyed by
+GlobalID. The GLIDE number is optional and never repeats when filled in (the app checks before adding).
+The submission app lists events by name or GLIDE number and adds a row when a contributor registers a
+new event; Survey123 reads it with pulldata("@layer") by GLIDE number.
 
 Usage:
     python create_events_table.py --dry-run                       # print the definition, no sign-in
@@ -67,7 +68,7 @@ def table_definition() -> dict:
             {"name": "OBJECTID", "type": "esriFieldTypeOID", "alias": "OBJECTID", "nullable": False, "editable": False},
             {"name": "GlobalID", "type": "esriFieldTypeGlobalID", "alias": "GlobalID", "length": 38,
              "nullable": False, "editable": False},
-            text("glide_number", "GLIDE number", 20, nullable=False),
+            text("glide_number", "GLIDE number", 20),
             text("hzrd_type", "Event hazard type", 50, domain=hazard_domain()),
             text("event_name", "Event name", 255),
             {"name": "event_start_date", "type": "esriFieldTypeDate", "alias": "Event start date", "length": 8,
@@ -80,8 +81,12 @@ def table_definition() -> dict:
             tracking("Editor", "esriFieldTypeString", 128),
         ],
         "indexes": [
-            {"name": "glide_number_uq", "fields": "glide_number", "isUnique": True, "isAscending": True,
-             "description": "One event per GLIDE number"},
+            # Non-unique: a unique index would also reject a second blank GLIDE number. The app
+            # prevents a filled-in GLIDE number from being registered twice (ADR-0005).
+            {"name": "glide_number_idx", "fields": "glide_number", "isUnique": False, "isAscending": True,
+             "description": "GLIDE number lookup"},
+            {"name": "event_name_idx", "fields": "event_name", "isUnique": False, "isAscending": True,
+             "description": "Event name lookup"},
         ],
         "editFieldsInfo": {"creationDateField": "CreationDate", "creatorField": "Creator",
                            "editDateField": "EditDate", "editorField": "Editor"},
@@ -147,12 +152,12 @@ def main() -> None:
 
     item = gis.content.create_service(
         name=args.name,
-        service_description="GIS for Good disaster events (DRP), keyed by GLIDE number",
+        service_description="GIS for Good disaster events (DRP); GLIDE number optional",
         has_static_data=False,
         capabilities=SERVICE_CAPABILITIES,
         folder=args.folder,
         tags=["GIS for Good", "G4G", "DRP", "GLIDE", "events"],
-        snippet="Registry of Disaster Response Program events, one row per GLIDE number.",
+        snippet="Registry of Disaster Response Program events, one row per disaster event.",
     )
     print(f"Created empty service {item.id}")
     flc = FeatureLayerCollection.fromitem(item)
@@ -161,17 +166,17 @@ def main() -> None:
         sys.exit(f"add_to_definition failed: {result}. The empty service {item.id} was left for inspection.")
     flc.manager.update_definition(EDITOR_TRACKING)
 
-    # Read back and verify the schema and the unique index.
+    # Read back and verify the schema and the lookup indexes.
     flc = FeatureLayerCollection.fromitem(gis.content.get(item.id))
     events = flc.tables[0]
     names = {f["name"] for f in events.properties.fields}
     missing = sorted({f["name"] for f in table["fields"]} - names)
     if missing:
         print(f"WARNING: fields missing after creation: {missing}")
-    unique = [i for i in events.properties.get("indexes", []) if i.get("isUnique") and
-              i.get("fields", "").lower() == "glide_number"]
-    if not unique:
-        print("WARNING: the unique index on glide_number was not created; add it before going live.")
+    indexed = {i.get("fields", "").lower() for i in events.properties.get("indexes", [])}
+    for field in ("glide_number", "event_name"):
+        if field not in indexed:
+            print(f"WARNING: the index on {field} was not created; add it (non-unique) for faster lookups.")
 
     if args.group:
         group = gis.groups.get(args.group)

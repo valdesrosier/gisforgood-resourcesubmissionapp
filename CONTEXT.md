@@ -49,9 +49,14 @@ When code or issues name a concept, use the term as defined here.
 - **DRP resource** — a resource produced for, or used by, the Disaster Response Program for one
   specific disaster **event** (`drp_YN = yes`).
 - **GLIDE number** — the global identifier of a disaster event, `XX-YYYY-NNNNNN-ISO`
-  (e.g. `EQ-2023-000015-TUR`). Exactly one per DRP resource.
-- **Event** — a disaster identified by its GLIDE number, recorded once in the **Events table** with
-  its hazard type, name, start date and description. The resource keeps a denormalized copy.
+  (e.g. `EQ-2023-000015-TUR`). Optional: many events have none. At most one per DRP resource, and
+  never registered for two events.
+- **Event** — a disaster recorded once in the **Events table** (keyed by GlobalID) with its name,
+  hazard type, optional GLIDE number, start date and description. The resource keeps a denormalized
+  copy.
+- **Related resource** — an existing catalog record that may describe the same resource as a new
+  submission (same or similar link, same section of the same website, similar name). Shown as a
+  warning after the scan; the contributor confirms before submitting.
 
 ## Status & visibility
 

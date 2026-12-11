@@ -2,19 +2,26 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgisAuth';
 import { extractDraft, captureScreenshot } from './api/client';
 import { fetchItemThumbnail, prepareArcgis } from './arcgis/itemContext';
-import { eventsConfigured, findEvent, listEvents } from './arcgis/events';
+import { eventsConfigured, listEvents } from './arcgis/events';
+import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
 import { isDrp } from '@shared/conditionals';
 import { emptyDraft, type ResourceDraft } from '@shared/draft';
-import { patchForNewEvent, patchFromEvent, withEventHazard } from '@shared/events';
+import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
+import {
+  eventFromDraft, findDuplicateEvent, patchForNewEvent, patchFromEvent, withEventHazard, type EventRecord,
+} from '@shared/events';
 import { isValidGlide, normalizeGlide } from '@shared/glide';
 import { validateDraft, type DraftIssue } from '@shared/validate';
-import { ReviewForm, type EventList, type EventLookup, type EventMode } from './components/ReviewForm';
+import { ReviewForm, type EventList, type EventMode } from './components/ReviewForm';
+import { RelatedResources } from './components/RelatedResources';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
 type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done';
 
-const EVENT_DETAIL_FIELDS: readonly string[] = ['event_hzrd_type', 'event_name', 'event_start_date', 'event_desc'];
+const EVENT_FIELDS: readonly string[] = ['glide_number', 'event_hzrd_type', 'event_name', 'event_start_date', 'event_desc'];
+
+type CatalogState = { status: 'idle' | 'loading' | 'unavailable' } | { status: 'ready'; records: CatalogRecord[] };
 
 function base64ToBlob(b64: string, contentType: string): Blob {
   const bin = atob(b64);
@@ -32,19 +39,23 @@ export default function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
-  const [eventLookup, setEventLookup] = useState<EventLookup>({ status: 'idle' });
   const [eventMode, setEventMode] = useState<EventMode>('pick');
   const [eventList, setEventList] = useState<EventList>({ status: 'idle' });
+  const [pickedEvent, setPickedEvent] = useState<EventRecord | null>(null);
+  const [eventNotice, setEventNotice] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<CatalogState>({ status: 'idle' });
+  const [scanned, setScanned] = useState<Candidate | null>(null);
+  const [relatedAck, setRelatedAck] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const lastFoundGlide = useRef<string | null>(null);
+  /** GLIDE number whose hazard and country were last prefilled for a new disaster. */
+  const prefilledGlide = useRef<string | null>(null);
+  /** Set after a submission so the next duplicate check includes the new record. */
+  const catalogStale = useRef(false);
 
   const drp = isDrp(draft);
   const glide = isValidGlide(draft.glide_number) ? normalizeGlide(draft.glide_number) : null;
-  const eventModeRef = useRef(eventMode);
-  eventModeRef.current = eventMode;
-  const eventListRef = useRef(eventList);
-  eventListRef.current = eventList;
+  const registered = eventList.status === 'ready' ? eventList.events : null;
 
   // DRP: load the registered disasters for the picker (reloaded after a reset, so new events appear).
   useEffect(() => {
@@ -55,68 +66,77 @@ export default function App() {
       .catch((err: unknown) => setEventList({ status: 'error', message: err instanceof Error ? err.message : 'failed to load' }));
   }, [drp, eventList.status]);
 
-  // DRP: resolve the GLIDE number against the Events table. Found -> copy its fields and show it as the
-  // picked disaster; not found -> a new disaster, with the hazard and country prefilled from the GLIDE.
+  /** Pick a registered disaster (copying its fields onto the draft), or clear the pick. */
+  function pickEvent(ev: EventRecord | null, notice: string | null = null) {
+    setEventMode('pick');
+    setPickedEvent(ev);
+    setEventNotice(notice);
+    prefilledGlide.current = null;
+    setDraft((d) => (ev
+      ? { ...d, ...patchFromEvent(d, ev) }
+      : { ...d, ...withEventHazard(d, null), glide_number: null, event_name: null, event_start_date: null, event_desc: null }));
+  }
+
+  // New disaster with a GLIDE number: if that GLIDE is already registered, switch to the registered
+  // disaster (a GLIDE number is never registered twice); otherwise prefill the hazard and country from it.
   useEffect(() => {
-    if (!drp) { setEventLookup({ status: 'idle' }); return; }
-    if (!eventsConfigured()) { setEventLookup({ status: 'unconfigured' }); return; }
-    if (!glide) { setEventLookup({ status: 'idle' }); return; }
-    let cancelled = false;
-    const typedAsNew = eventModeRef.current === 'new';
-    const list = eventListRef.current;
-    const cached = list.status === 'ready' ? list.events.find((e) => e.glide_number === glide) : undefined;
-    setEventLookup({ status: 'searching', glide });
-    (cached ? Promise.resolve(cached) : findEvent(glide))
-      .then((ev) => {
-        if (cancelled) return;
-        if (ev) {
-          lastFoundGlide.current = ev.glide_number;
-          setDraft((d) => ({ ...d, ...patchFromEvent(d, ev) }));
-          setEventMode('pick');
-          setEventLookup({ status: 'found', glide, event: ev, alreadyRegistered: typedAsNew });
-        } else {
-          // Don't carry a previously found event's details over to a different, new event.
-          const clear = lastFoundGlide.current ? { event_name: null, event_start_date: null, event_desc: null } : {};
-          lastFoundGlide.current = null;
-          setDraft((d) => ({ ...d, ...clear, ...patchForNewEvent(d, glide) }));
-          setEventMode('new');
-          setEventLookup({ status: 'new', glide });
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setEventLookup({ status: 'error', glide, message: err instanceof Error ? err.message : 'lookup failed' });
-      });
-    return () => { cancelled = true; };
-  }, [drp, glide]);
+    if (!drp || eventMode !== 'new' || !glide) return;
+    const match = registered?.find((e) => e.glide_number === glide);
+    if (match) {
+      pickEvent(match, `${glide} is already registered, so this resource uses that disaster.`);
+      return;
+    }
+    if (prefilledGlide.current === glide) return;
+    prefilledGlide.current = glide;
+    setDraft((d) => ({ ...d, ...patchForNewEvent(d, glide) }));
+  }, [drp, eventMode, glide, registered]);
+
+  // New disaster without a GLIDE number that matches a registered one by name, hazard and date.
+  const eventDuplicate = useMemo(() => {
+    if (!drp || eventMode !== 'new' || !registered) return null;
+    const ev = eventFromDraft(draft);
+    const dup = ev ? findDuplicateEvent(ev, registered) : null;
+    return dup?.reason === 'name' ? dup : null;
+  }, [drp, eventMode, registered, draft]);
 
   /** Switch between picking a registered disaster and registering a new one; clears the event fields. */
   function handleEventMode(mode: EventMode) {
+    pickEvent(null);
     setEventMode(mode);
-    lastFoundGlide.current = null;
-    setDraft((d) => ({
-      ...d, ...withEventHazard(d, null), glide_number: null, event_name: null, event_start_date: null, event_desc: null,
-    }));
   }
+
+  // Related catalog records for the scanned link and the drafted name and organization.
+  const related = useMemo(
+    () => (catalog.status === 'ready' && scanned ? findRelated(scanned, catalog.records) : []),
+    [catalog, scanned],
+  );
+  const needsRelatedAck = related.length > 0 && !relatedAck;
 
   const issues = useMemo<DraftIssue[]>(() => {
     let list = validateDraft(draft, { hasThumbnail: thumb != null });
     if (drp) {
-      const s = eventLookup.status;
-      if (eventMode === 'pick' && s !== 'found') {
-        // Nothing picked yet: one clear message instead of the new-event field errors.
-        list = list
-          .filter((i) => !EVENT_DETAIL_FIELDS.includes(i.field))
-          .map((i) => (i.field === 'glide_number'
-            ? { ...i, message: 'Choose the disaster this resource belongs to, or submit a new disaster.' }
-            : i));
+      if (!eventsConfigured()) {
+        list.unshift({ field: 'glide_number', message: 'The Events table is not configured, so DRP resources cannot be submitted yet.' });
+      } else if (eventMode === 'pick') {
+        // A registered disaster's fields are read-only: one clear message instead of field errors.
+        list = list.filter((i) => !EVENT_FIELDS.includes(i.field));
+        if (!pickedEvent) {
+          list.unshift({
+            field: 'glide_number',
+            message: eventList.status === 'error'
+              ? `Could not load the registered disasters (${eventList.message}). Reload the page, or submit a new disaster.`
+              : 'Choose the disaster this resource belongs to, or submit a new disaster.',
+          });
+        }
+      } else if (eventList.status === 'loading') {
+        list.unshift({ field: 'glide_number', message: 'Wait for the registered disasters to load.' });
       }
-      if (s === 'unconfigured') list.unshift({ field: 'glide_number', message: 'The Events table is not configured, so DRP resources cannot be submitted yet.' });
-      else if (s === 'searching') list.unshift({ field: 'glide_number', message: 'Wait for the GLIDE number lookup to finish.' });
-      else if (s === 'error') list.unshift({ field: 'glide_number', message: `The GLIDE number lookup failed: ${eventLookup.message}` });
+    }
+    if (needsRelatedAck) {
+      list.unshift({ field: 'resource_url', message: 'We already have related resources (listed at the top). Confirm you still want to submit.' });
     }
     return list;
-  }, [draft, thumb, drp, eventLookup, eventMode]);
-
+  }, [draft, thumb, drp, eventMode, eventList, pickedEvent, needsRelatedAck]);
   useEffect(() => {
     getCurrentUser()
       .then(async (currentUser) => {
@@ -142,6 +162,14 @@ export default function App() {
   async function handleExtract() {
     setError(null);
     setPhase('drafting');
+    setScanned(null);
+    setRelatedAck(false);
+    // The duplicate check reads the catalog while the page is drafted; it never blocks the scan.
+    setCatalog({ status: 'loading' });
+    loadCatalog(catalogStale.current).then((records) => {
+      setCatalog(records ? { status: 'ready', records } : { status: 'unavailable' });
+    });
+    catalogStale.current = false;
     try {
       // ArcGIS item thumbnails beat a page screenshot; ScreenshotOne is only the fallback.
       const prep = await prepareArcgis(url, user?.token);
@@ -152,6 +180,7 @@ export default function App() {
         prep ? Promise.resolve(null) : captureScreenshot(url),
       ]);
       setDraft(res.draft);
+      setScanned({ url: res.draft.resource_url || url, name: res.draft.resource_name, organization: res.draft.organization });
       setShowErrors(false);
       let image = itemThumb;
       if (!image && !early?.image && res.arcgis?.thumbnailUrl) image = await fetchItemThumbnail(res.arcgis.thumbnailUrl);
@@ -181,10 +210,12 @@ export default function App() {
   async function handleSubmit() {
     setError(null);
     setShowErrors(true);
+    if (needsRelatedAck) document.getElementById('related-resources')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (issues.length > 0) return;
     setSubmitting(true);
     try {
-      const r = await submitResource(draft, thumb, { newEvent: drp && eventLookup.status === 'new' });
+      const r = await submitResource(draft, thumb, { newEvent: drp && eventMode === 'new' });
+      catalogStale.current = true;
       setResult(r);
       setPhase('done');
     } catch (err: any) {
@@ -196,8 +227,10 @@ export default function App() {
 
   function reset() {
     setDraft(emptyDraft()); setUrl(''); setThumb(null); setPreviewUrl(null); setResult(null);
-    setShowErrors(false); setEventLookup({ status: 'idle' }); lastFoundGlide.current = null; setPhase('entry');
-    setEventMode('pick'); setEventList({ status: 'idle' });
+    setShowErrors(false); setPhase('entry');
+    setEventMode('pick'); setEventList({ status: 'idle' }); setPickedEvent(null); setEventNotice(null);
+    prefilledGlide.current = null;
+    setScanned(null); setRelatedAck(false); setCatalog({ status: 'idle' });
   }
 
   return (
@@ -293,14 +326,18 @@ export default function App() {
 
       {phase === 'review' && (
         <>
+          <RelatedResources checking={catalog.status === 'loading'} matches={related} acknowledged={relatedAck}
+            onContinue={() => setRelatedAck(true)} onStop={reset} />
           <div className="panel">
             <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload}
               error={showErrors ? issues.find((i) => i.field === 'thumbnail')?.message : undefined} />
           </div>
           <div className="panel">
             <ReviewForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
-              eventLookup={eventLookup} eventMode={eventMode} onEventMode={handleEventMode} eventList={eventList}
-          issues={issues} showErrors={showErrors}
+              eventsConfigured={eventsConfigured()} eventMode={eventMode} onEventMode={handleEventMode}
+              eventList={eventList} pickedEvent={pickedEvent} onPickEvent={(ev) => pickEvent(ev)}
+              eventNotice={eventNotice} eventDuplicate={eventDuplicate}
+              issues={issues} showErrors={showErrors}
               onSubmit={handleSubmit} submitting={submitting} />
           </div>
         </>
@@ -318,8 +355,8 @@ export default function App() {
           )}
           {result?.eventReused && (
             <p className="sub">
-              <span className="oid">{result.eventReused}</span> had just been registered by someone else; the resource
-              uses that event's details.
+              <span className="oid">{result.eventReused}</span> was already registered, so the resource uses that
+              disaster instead of creating it twice.
             </p>
           )}
           {result && !result.screenshotAttached && (

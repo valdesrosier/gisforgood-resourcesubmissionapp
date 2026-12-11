@@ -762,3 +762,94 @@ body::before {
   margin: 6px 0 0;
   padding-left: 18px;
 }
+
+/* New disaster that matches a registered one. */
+.notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  font-size: 14px;
+  color: #ffe7c2;
+  background: rgba(255, 170, 70, 0.1);
+  border: 1px solid rgba(255, 170, 70, 0.4);
+  border-radius: var(--radius-sm);
+}
+
+/* Related resources already in the catalog (duplicate check after a scan). */
+.panel.related {
+  border-color: rgba(255, 170, 70, 0.55);
+  margin-bottom: 20px;
+}
+
+.panel.related::before {
+  background: linear-gradient(90deg, var(--orange), #ffc46b);
+}
+
+.panel.related--checking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 22px;
+  border-color: var(--border);
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.panel.related--checking::before {
+  background: var(--border);
+}
+
+.panel.related--ack {
+  border-color: var(--border);
+}
+
+.related-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.related-list li {
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(4, 14, 28, 0.45);
+  font-size: 14px;
+}
+
+.related-name {
+  font-weight: 650;
+}
+
+.related-name a {
+  color: var(--teal-bright);
+}
+
+.related-url {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.related-meta {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.related-why {
+  margin-top: 4px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.related-question {
+  margin: 0 0 4px;
+  font-weight: 650;
+}

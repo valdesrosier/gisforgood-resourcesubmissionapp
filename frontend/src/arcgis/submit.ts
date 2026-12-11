@@ -4,7 +4,7 @@ import Point from '@arcgis/core/geometry/Point';
 import { buildFeature } from '@shared/buildFeature';
 import { isDrp } from '@shared/conditionals';
 import type { ResourceDraft } from '@shared/draft';
-import { eventFromDraft, patchFromEvent } from '@shared/events';
+import { eventFromDraft, eventLabel, patchFromEvent } from '@shared/events';
 import { configuration } from '../config';
 import { createEvent } from './events';
 
@@ -16,13 +16,13 @@ export interface SubmitResult {
   screenshotAttached: boolean;
   /** Set when a DRP submission registered a new event in the Events table. */
   eventCreated?: string;
-  /** Set when the GLIDE number had been registered by someone else meanwhile; its row was used. */
+  /** Set when the new disaster was already registered (same GLIDE number, or same name, hazard and date); that row was used. */
   eventReused?: string;
 }
 
 /**
  * Client-side write with the signed-in user's token (ADR-0003):
- *   0. DRP with a new GLIDE number: add the Events row first (ADR-0005)
+ *   0. DRP with a new disaster: add the Events row first, unless it is already registered (ADR-0005)
  *   1. applyEdits addFeatures  -> new objectId
  *   2. addAttachment (image)   -> thumbnail (authoritative; read by ExB + Sal)  [D6]
  *   3. best-effort patch thumbnailURL = attachment URL
@@ -40,11 +40,11 @@ export async function submitResource(
     const ev = eventFromDraft(draft);
     if (!ev) throw new Error('The GLIDE number is not valid.');
     const { created, event } = await createEvent(ev);
-    if (created) eventCreated = event.glide_number;
+    if (created) eventCreated = eventLabel(event);
     else {
       // Keep the resource's denormalized copy consistent with the registered event.
       toWrite = { ...draft, ...patchFromEvent(draft, event) };
-      eventReused = event.glide_number;
+      eventReused = eventLabel(event);
     }
   }
 

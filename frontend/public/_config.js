@@ -3,4 +3,5 @@ window.__GCAPPS_CONFIG__ = {
   portalUrl: '',
   layerUrl: '',
   eventsUrl: '',
+  catalogUrl: '',
 };

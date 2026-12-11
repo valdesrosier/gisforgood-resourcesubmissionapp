@@ -1,7 +1,7 @@
 /** Option model and type-to-filter logic for the Combobox (kept free of React so it is unit-testable). */
 
 import { choicesOf, plainText } from '@shared/codes';
-import type { EventRecord } from '@shared/events';
+import { eventLabel, type EventRecord } from '@shared/events';
 
 export interface ComboOption {
   value: string;
@@ -40,9 +40,8 @@ export function hazardLabel(code: string | null | undefined): string | null {
   return code ? plainText(choicesOf('hzrd_type').find((c) => c.code === code)?.label ?? code) : null;
 }
 
-/** Picker option for an event: GLIDE number and name, then hazard and start date. All are searchable. */
+/** Picker option for an event, keyed by its GlobalID: GLIDE number (when there is one) and name, then hazard and start date. All are searchable. */
 export function eventOption(ev: EventRecord): ComboOption {
-  const label = ev.event_name ? `${ev.glide_number} · ${ev.event_name}` : ev.glide_number;
   const detail = [hazardLabel(ev.hzrd_type), ev.event_start_date].filter(Boolean).join(' · ');
-  return { value: ev.glide_number, label, detail: detail || undefined };
+  return { value: ev.id ?? eventLabel(ev), label: eventLabel(ev) || '(unnamed disaster)', detail: detail || undefined };
 }

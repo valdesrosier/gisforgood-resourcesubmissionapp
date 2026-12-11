@@ -133,19 +133,23 @@ describe('DRP event patches', () => {
   it("swaps the previous event hazard but keeps the contributor's own hazards", () => {
     const d = draft({ event_hzrd_type: 'earthquake', hzrd_rlvnce: 'select_own', hzrd_type: ['earthquake', 'landslide'] });
     const p = patchFromEvent(d, {
-      glide_number: 'FL-2022-000254-PAK', hzrd_type: 'flood', event_name: 'Pakistan floods',
+      id: 'abc', glide_number: 'FL-2022-000254-PAK', hzrd_type: 'flood', event_name: 'Pakistan floods',
       event_start_date: '2022-06-14', event_desc: 'Monsoon floods.', country_iso3: 'PAK',
     });
     expect(p.hzrd_type).toEqual(['flood', 'landslide']);
     expect(p.event_name).toBe('Pakistan floods');
   });
 
-  it('requires a valid GLIDE number and the event fields for DRP resources', () => {
-    const fields = validateDraft(draft({ drp_YN: 'yes', glide_number: 'EVT-2023-0001' }), { hasThumbnail: true })
-      .map((i) => i.field);
-    expect(fields).toEqual(expect.arrayContaining(['glide_number', 'event_name', 'event_start_date', 'event_desc']));
-    expect(validateDraft(draft({ drp_YN: 'no' }), { hasThumbnail: true }).map((i) => i.field))
-      .not.toContain('glide_number');
+  it('requires the event name and hazard for DRP resources; GLIDE, start date and description are optional', () => {
+    const fieldsOf = (d: Partial<ResourceDraft>) => validateDraft(draft(d), { hasThumbnail: true }).map((i) => i.field);
+    const blank = fieldsOf({ drp_YN: 'yes' });
+    expect(blank).toEqual(expect.arrayContaining(['event_name', 'event_hzrd_type']));
+    expect(blank).not.toEqual(expect.arrayContaining(['glide_number']));
+    expect(blank).not.toContain('event_start_date');
+    expect(blank).not.toContain('event_desc');
+    expect(fieldsOf({ drp_YN: 'yes', glide_number: 'EVT-2023-0001' })).toContain('glide_number');
+    expect(fieldsOf({ drp_YN: 'yes', event_start_date: '2023-02-30' })).toContain('event_start_date');
+    expect(fieldsOf({ drp_YN: 'no' })).not.toContain('glide_number');
   });
 });
 

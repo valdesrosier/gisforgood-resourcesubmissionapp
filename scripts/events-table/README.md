@@ -40,15 +40,20 @@ because resource records keep denormalized copies of the event fields. Editor tr
 
 | Field | Type | Notes |
 |---|---|---|
-| `glide_number` | string(20), required | **Unique index** `glide_number_uq`, e.g. `EQ-2023-000015-TUR` |
+| `GlobalID` | GlobalID | The event key ([ADR-0005](../../docs/adr/0005-events-table.md)) |
+| `glide_number` | string(20), optional | Non-unique index `glide_number_idx`, e.g. `EQ-2023-000015-TUR`. Never repeats when filled in: the app checks before adding (a unique index would also reject a second blank) |
 | `hzrd_type` | string(50) | Coded-value domain = the v6 `hzrd_type` list |
-| `event_name` | string(255) | |
-| `event_start_date` | date | |
-| `event_desc` | string(1000) | |
-| `country_iso3` | string(3) | The ISO3 suffix of the GLIDE number |
+| `event_name` | string(255) | Required by the app. Non-unique index `event_name_idx` |
+| `event_start_date` | date | Optional |
+| `event_desc` | string(1000) | Optional |
+| `country_iso3` | string(3) | The ISO3 suffix of the GLIDE number, else the country picked for the resource |
 | `CreationDate`, `Creator`, `EditDate`, `Editor` | editor tracking | |
 
-The script reads the definition back and warns if a field or the unique index is missing. Explicitly
+The script reads the definition back and warns if a field or an index is missing.
+
+The live `G4G_Events` table was first created with a required `glide_number` and a unique index
+`glide_number_uq`. That index was dropped, the field made nullable, and the two non-unique indexes
+added, keeping the existing rows (see `docs/migration-v6.md` section 3). Explicitly
 listing the editor-tracking fields in `add_to_definition` has not been tested against ArcGIS Online.
 If the script warns about them, check that editor tracking is on in the item settings.
 

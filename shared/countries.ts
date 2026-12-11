@@ -57,6 +57,12 @@ export function countryForIso3(iso3: string | null | undefined): string | null {
   return iso3 ? BY_ISO3.get(iso3.toUpperCase())?.name ?? null : null;
 }
 
+/** ISO3 code of a country value; null for regions, Global and unknown values. */
+export function iso3ForRegionCountry(regionCountry: string | null | undefined): string | null {
+  const canonical = canonicalRegionCountry(regionCountry);
+  return (canonical ? BY_NAME.get(normalize(canonical))?.iso3 : null) ?? null;
+}
+
 /** Representative point for a region_country value. Blank, Global and unknown -> origin. */
 export function centroidFor(regionCountry: string | null | undefined): Point {
   const canonical = canonicalRegionCountry(regionCountry);

@@ -66,11 +66,11 @@ export function validateDraft(d: ResourceDraft, opts: { hasThumbnail: boolean })
   req(d.drp_YN != null, 'drp_YN', 'Say whether this is a Disaster Response Program (DRP) resource.');
 
   if (isDrp(d)) {
-    req(isValidGlide(d.glide_number), 'glide_number', 'Enter a GLIDE number in the format XX-YYYY-NNNNNN-ISO, for example EQ-2023-000015-TUR.');
+    // GLIDE number optional (ADR-0005), but must be well formed when given.
+    req(blank(d.glide_number) || isValidGlide(d.glide_number), 'glide_number', 'Enter a GLIDE number in the format XX-YYYY-NNNNNN-ISO, for example EQ-2023-000015-TUR, or leave it blank.');
     req(d.event_hzrd_type != null && HZRD_TYPE.includes(d.event_hzrd_type as never), 'event_hzrd_type', 'Choose the event hazard type.');
     req(!blank(d.event_name), 'event_name', 'Enter the event name.');
-    req(isValidIsoDate(d.event_start_date), 'event_start_date', 'Enter the event start date.');
-    req(!blank(d.event_desc), 'event_desc', 'Enter the event description.');
+    req(blank(d.event_start_date) || isValidIsoDate(d.event_start_date), 'event_start_date', 'Enter a valid event start date, or leave it blank.');
   }
 
   req(!blank(d.short_desc_2000), 'short_desc_2000', 'Enter a short description.');

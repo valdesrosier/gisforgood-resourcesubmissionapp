@@ -120,6 +120,12 @@ If the fields step doesn't appear when creating the view, hide the fields afterw
 → **Visualization** tab → **Define view** (or **Set view definition**) → **Fields**, clear the four
 fields, then **Save**.
 
+The app's **duplicate check** reads this view (setting `ARCGIS_CATALOG_URL`, section 4). After a scan it
+lists related catalog records (same or similar link, same section of the same website, similar name)
+and asks the contributor to confirm before submitting. Until the view exists the app reads the
+`_results` view, which only its owner and admins can read; for everyone else the check is silently
+skipped. Once the view is created, set `ARCGIS_CATALOG_URL` to its `/0` URL.
+
 Other notes:
 - If a future survey has no `_form` view, create it from the layer item ("Create view layer") and set
   the survey's submission URL to the view: XLSForm `settings` → `submission_url`, then republish.
@@ -130,20 +136,37 @@ Other notes:
 ## 3. Events table
 
 A new hosted table, created by `scripts/events-table/create_events_table.py`
-(see `scripts/events-table/README.md`). There is one row per GLIDE number, with a unique index on
-`glide_number`.
+(see `scripts/events-table/README.md`). There is one row per disaster event, identified by its
+`GlobalID` ([ADR-0005](adr/0005-events-table.md)). The GLIDE number is optional: many events have none.
+When it is filled in it never repeats; the app checks the table before it adds an event, because a
+unique index would also reject a second blank value.
 
 | Field | Type |
 |---|---|
-| `glide_number` | string 20, required, unique |
+| `GlobalID` | event key |
+| `glide_number` | string 20, optional, non-unique index `glide_number_idx`; never repeated when filled in (app-enforced) |
 | `hzrd_type` | string 50, `hzrd_type` coded-value domain |
-| `event_name` | string 255 |
-| `event_start_date` | date |
-| `event_desc` | string 1000 |
+| `event_name` | string 255, required by the app, non-unique index `event_name_idx` |
+| `event_start_date` | date, optional |
+| `event_desc` | string 1000, optional |
 | `country_iso3` | string 3 |
 | editor tracking | `CreationDate`, `Creator`, `EditDate`, `Editor` |
 
 Capabilities: Create, Query, Update (no Delete).
+
+**Optional GLIDE (applied).** The table was first created with `glide_number` required and a unique
+index `glide_number_uq`. To allow events without a GLIDE number, the index was dropped, `glide_number`
+was made nullable in place (`updateDefinition`; the `G4G_Events_public` view needed no change), and the
+non-unique indexes `glide_number_idx` and `event_name_idx` were added. The existing row was kept.
+
+How the app avoids duplicate events (it runs just before adding a new one):
+- Same GLIDE number as a registered event: the registered event is used. A GLIDE number is never
+  registered twice.
+- No GLIDE number, and the same name (ignoring case, accents and punctuation), hazard and start date
+  (or no date on either side) as a registered event: the registered event is used.
+- Otherwise the row is added. The resource keeps a denormalized copy of the event (GLIDE number when
+  there is one, name, hazard, start date, description). The resource layer has no event key field;
+  match a resource to its event by GLIDE number, or by name and start date when there is no GLIDE.
 
 **Created** (owner `vdesrosier_esriaiddev`, folder "GIS for Good Resource Hub"):
 - `G4G_Events` (private, item `48ccb35f6d224073ba025923a8965aff`):
@@ -165,11 +188,12 @@ Remaining:
 
 **Survey123 gap.** Survey123 reads events with `pulldata("@layer")`, but it can't add a row to a second
 table. When a Survey123 contributor enters a new GLIDE number, the event fields are stored only on
-the resource record. Close the gap with either:
-- a Survey123 webhook (Power Automate or Make) on the v6 survey that adds the Events row when
-  `glide_number` isn't found; or
-- a periodic admin task: list resource `glide_number` values that aren't in Events and add them from the
-  denormalized fields.
+the resource record. Survey123 also looks events up only by GLIDE number, so an event without one is
+always entered as new. Close the gap with either:
+- a Survey123 webhook (Power Automate or Make) on the v6 survey that adds the Events row when the
+  event isn't found (by GLIDE number, else by name, hazard and start date, as the app does); or
+- a periodic admin task: list resource events (GLIDE number, else name and start date) that aren't in
+  Events and add them from the denormalized fields.
 
 The app always adds the Events row before writing the resource.
 
@@ -181,6 +205,7 @@ The v6 URLs and item IDs (section 1):
 |---|---|---|
 | This app: submission | GC Apps Dashboard `ARCGIS_LAYER_URL` (`layerUrl` in `frontend/public/_config.js` for local dev) | Nothing to set: defaults to the `_form` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` (`gcapps.json` default and `DEFAULT_LAYER_URL` in `frontend/src/config.ts`) |
 | This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `G4G_Events/FeatureServer/0` |
+| This app: duplicate check | `ARCGIS_CATALOG_URL` (`catalogUrl` in `_config.js`) | The public catalog view `/0` once created (section 2). Until then it defaults to the `_results` view, which only its owner and admins can read; for other submitters the check is skipped |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
 | Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link (above) |
@@ -218,15 +243,18 @@ dashboard still holds the legacy `_form` URL, clear it (the default applies) or 
 2. Publish the v6 XLSForm as a new survey. Check the new layer (section 1). Keep it private.
    **Done**: published and checked.
 3. Create the `_form` and catalog views (section 2). **`_form` done** (created by Survey123, matches);
-   the catalog view is still to create.
-4. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of
+   the catalog view is still to create. Then set `ARCGIS_CATALOG_URL` to it for the duplicate check.
+4. Republish the v6 XLSForm over the existing survey in Survey123 Connect: the GLIDE number, event
+   start date and event description became optional. This is a form-only change: the layer fields are
+   already nullable, and the Events table change is done (section 3).
+5. Build the Experience Builder and Sal filters against the v6 catalog view, in a copy or draft of
    the app if possible (section 4).
-5. **Go live:**
+6. **Go live:**
    - Share the v6 survey and the `_form` view (section 2).
    - Deploy the v6 app. It writes to the v6 `_form` view by default; clear any legacy
      `ARCGIS_LAYER_URL` in the dashboard.
    - Switch Experience Builder, Sal and the survey links (section 4).
-6. **Later:** retrofit the legacy data when its export is supplied (section 5).
+7. **Later:** retrofit the legacy data when its export is supplied (section 5).
 
 ## 5. Later: retrofit legacy data
 

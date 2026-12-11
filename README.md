@@ -26,8 +26,13 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
   `hzrd_rlvnce`, `drm_rlvnce`); see ADR-0004.
 - `region_country` stores the **label** (country name or region value); geometry is its centroid
   (ADR-0002).
-- DRP resources carry a **GLIDE number** and denormalized event fields; events live in a separate
-  **Events table** (ADR-0005, created by `scripts/events-table/`).
+- DRP resources carry denormalized event fields (name, hazard, optional **GLIDE number**, start date,
+  description); events live in a separate **Events table** keyed by GlobalID (ADR-0005, created by
+  `scripts/events-table/`). The GLIDE number is optional and never registered twice; the app checks
+  before adding an event.
+- After a scan, the app lists **related catalog records** (same or similar link, same section of the
+  same website, similar name) and asks the contributor to confirm before submitting. It is a warning,
+  not a block.
 - No contact fields: `contact_name` / `contact_email` are removed in v6.
 - Thumbnails are consumed as **feature attachments** by both ExB and Sal.
 
@@ -69,8 +74,10 @@ HOST=127.0.0.1 PORT=7071 ARCGIS_CLIENT_ID=<client id> ARCGIS_PORTAL_URL=https://
 Browser configuration is declared in `gcapps.json` and managed in the GC Apps Dashboard:
 `ARCGIS_CLIENT_ID`, `ARCGIS_PORTAL_URL`, `ARCGIS_LAYER_URL` (the `_form` view `/0`; defaults to the
 v6 `_form` view), and
-`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table). Set either URL only
-to use a different view or table. These
+`ARCGIS_EVENTS_URL` (the Events table `/0`; defaults to the `G4G_Events` table), and
+`ARCGIS_CATALOG_URL` (the layer the duplicate check reads; set it to the public catalog view `/0` once
+it exists. It defaults to the v6 `_results` view, which only its owner and admins can read, so for other
+submitters the check is skipped). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:
