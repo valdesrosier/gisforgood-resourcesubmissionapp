@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildItemContext, fitBundle, formatForItemType, gatherArcgisItem, hubLookupHost, resolveArcgisRef,
-  sanitizeBundle, summarizeItemData, thumbnailUrlFor, type ArcgisBundle,
+  buildItemContext, fitBundle, formatForItemType, gatherArcgisItem, hubLookupHost, isArcgisOnlineRef,
+  isPublicSharingItemUrl, resolveArcgisRef, sanitizeBundle, summarizeItemData, thumbnailUrlFor, type ArcgisBundle,
 } from '@shared/arcgisItem';
 
 const ID = '0123456789abcdef0123456789abcdef';
@@ -36,6 +36,35 @@ describe('resolveArcgisRef', () => {
     expect(resolveArcgisRef('https://www.arcgis.com/apps/dashboards/not-an-id')).toBeNull();
     expect(resolveArcgisRef('https://storymaps.arcgis.com/')).toBeNull();
     expect(resolveArcgisRef('notaurl')).toBeNull();
+  });
+
+  it.each([
+    [`https://geoportal.un.org/arcgis/apps/storymaps/stories/${ID}`, 'https://geoportal.un.org/arcgis/sharing/rest'],
+    [`https://gis.example.org/portal/home/item.html?id=${ID}`, 'https://gis.example.org/portal/sharing/rest'],
+    [`https://gis.example.org/portal/apps/dashboards/${ID}`, 'https://gis.example.org/portal/sharing/rest'],
+    [`https://gis.example.org/portal/apps/experiencebuilder/experience/?id=${ID}`, 'https://gis.example.org/portal/sharing/rest'],
+    [`https://gis.example.org/portal/sharing/rest/content/items/${ID}?f=json`, 'https://gis.example.org/portal/sharing/rest'],
+    [`https://GIS.example.org/apps/webappviewer/index.html?id=${ID}`, 'https://gis.example.org/sharing/rest'],
+  ])('Enterprise portal: %s', (url, sharingUrl) => {
+    expect(resolveArcgisRef(url)).toEqual({ sharingUrl, itemId: ID });
+  });
+
+  it('keeps Hub custom-domain content on ArcGIS Online and needs https for Enterprise', () => {
+    expect(resolveArcgisRef(`https://prep.example.org/apps/${ID}/explore`)).toEqual({ sharingUrl: WWW, itemId: ID });
+    expect(resolveArcgisRef(`http://gis.example.org/portal/apps/dashboards/${ID}`)).toBeNull();
+  });
+
+  it('sends the user token to ArcGIS Online only; Enterprise items are read anonymously', () => {
+    expect(isArcgisOnlineRef({ sharingUrl: WWW, itemId: ID })).toBe(true);
+    expect(isArcgisOnlineRef({ sharingUrl: ORG, itemId: ID })).toBe(true);
+    expect(isArcgisOnlineRef({ sharingUrl: 'https://geoportal.un.org/arcgis/sharing/rest', itemId: ID })).toBe(false);
+    const base = `https://geoportal.un.org/arcgis/sharing/rest/content/items/${ID}`;
+    expect(isPublicSharingItemUrl(base)).toBe(true);
+    expect(isPublicSharingItemUrl(`${base}/data?f=json`)).toBe(true);
+    expect(isPublicSharingItemUrl(`${base}/info/thumbnail/thumbnail.jpeg?w=800`)).toBe(true);
+    expect(isPublicSharingItemUrl(`http://geoportal.un.org/arcgis/sharing/rest/content/items/${ID}`)).toBe(false);
+    expect(isPublicSharingItemUrl(`https://gis.example.org/portal/sharing/rest/portals/self`)).toBe(false);
+    expect(isPublicSharingItemUrl(`https://user:pw@gis.example.org/sharing/rest/content/items/${ID}`)).toBe(false);
   });
 
   it('sends only Hub-like hosts to the Hub domain lookup', () => {

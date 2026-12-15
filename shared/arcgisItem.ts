@@ -34,6 +34,33 @@ export function isAllowedArcgisApiUrl(value: string): boolean {
   }
 }
 
+/** Item, /data or thumbnail path under a portal's sharing API, behind an optional web adaptor (e.g. /portal). */
+const SHARING_ITEM_PATH = /^(?:\/[\w.~-]+)?\/sharing\/rest\/content\/items\/[0-9a-f]{32}(?:\/data|\/info\/thumbnail\/[\w.-]+)?$/i;
+
+/**
+ * https item, /data or thumbnail URL on any portal (ArcGIS Online or Enterprise). For anonymous reads
+ * of public items only: a token is never sent to these URLs, only to isAllowedArcgisApiUrl ones.
+ */
+export function isPublicSharingItemUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' && !u.username && !u.password && SHARING_ITEM_PATH.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** An ArcGIS Online item, which the signed-in user's token may be sent to (Enterprise items may not). */
+export function isArcgisOnlineRef(ref: ArcgisRef): boolean {
+  return isAllowedArcgisApiUrl(`${ref.sharingUrl}/content/items/${ref.itemId}`);
+}
+
+/**
+ * ArcGIS Enterprise portal app and item paths: an optional web adaptor (/portal, /arcgis, ...), then
+ * /apps/<app>/, /home/ or the sharing API. `/apps/<item id>` is a Hub content path, not a portal app.
+ */
+const ENTERPRISE_PATH = /^((?:\/[\w.~-]+)?)\/(?:apps\/(?![0-9a-f]{32}(?:[/_?#]|$))[a-z][\w-]*(?:\/|$)|home\/|sharing\/rest\/content\/items\/)/i;
+
 function sharingUrlFor(hostname: string): string {
   const h = hostname.toLowerCase();
   return h.endsWith('.maps.arcgis.com') ? `https://${h}/sharing/rest` : WWW_SHARING;
@@ -48,8 +75,8 @@ const ID_PARAMS = ['appid', 'id', 'webmap', 'webscene', 'itemid', 'item'];
 const HUB_PATH = /\/(?:datasets|maps|apps|documents|content|items|pages)\/([0-9a-f]{32})(?:_\d+)?(?:[/?#]|$)/i;
 
 /**
- * Resolve an ArcGIS Online app or item URL to its item. Returns null for other URLs, including
- * Hub sites without an item in the path (see hubLookupHost) and ArcGIS Enterprise portals.
+ * Resolve an ArcGIS Online or ArcGIS Enterprise app or item URL to its item. Returns null for other
+ * URLs, including Hub sites without an item in the path (see hubLookupHost).
  */
 export function resolveArcgisRef(input: string): ArcgisRef | null {
   let url: URL;
@@ -67,13 +94,19 @@ export function resolveArcgisRef(input: string): ArcgisRef | null {
     return null;
   };
 
-  if (!isArcgisOnlineHost(url.hostname)) {
-    // Hub sites on a custom domain still expose AGOL items in their content paths.
-    const m = url.pathname.match(HUB_PATH);
-    return m ? { sharingUrl: WWW_SHARING, itemId: m[1].toLowerCase() } : null;
+  let sharingUrl: string;
+  if (isArcgisOnlineHost(url.hostname)) {
+    sharingUrl = sharingUrlFor(url.hostname);
+  } else {
+    // ArcGIS Enterprise portal (https only): its own sharing API, behind the same web adaptor.
+    const portal = url.protocol === 'https:' ? url.pathname.match(ENTERPRISE_PATH) : null;
+    if (!portal) {
+      // Hub sites on a custom domain still expose AGOL items in their content paths.
+      const m = url.pathname.match(HUB_PATH);
+      return m ? { sharingUrl: WWW_SHARING, itemId: m[1].toLowerCase() } : null;
+    }
+    sharingUrl = `https://${url.host.toLowerCase()}${portal[1]}/sharing/rest`;
   }
-
-  const sharingUrl = sharingUrlFor(url.hostname);
   for (const name of ID_PARAMS) {
     const id = idFrom(param(name));
     if (id) return { sharingUrl, itemId: id };

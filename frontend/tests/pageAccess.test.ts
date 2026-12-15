@@ -117,10 +117,15 @@ describe('readPage', () => {
     expect(none.text).toBeNull();
   });
 
-  it('keeps a thin direct page when the render does not help', async () => {
-    const thin = async () => ({ status: 200, headers: {}, body: '<title>App</title><div id="root"></div>' });
-    const r = await readPage('https://x.org', deps({ direct: thin, render: async () => 'short' }));
-    expect(r).toMatchObject({ source: 'page', text: 'App' });
+  it('keeps a thin direct page when the render does not help, unless it has almost no text', async () => {
+    const page = (body: string) => async () => ({ status: 200, headers: {}, body });
+    const words = 'A short page about flood mapping in coastal districts.';
+    const kept = await readPage('https://x.org', deps({ direct: page(`<title>Flood</title><p>${words}</p>`), render: async () => 'short' }));
+    expect(kept).toMatchObject({ source: 'page' });
+    expect(kept.text).toContain(words);
+    // A JavaScript shell (e.g. an ArcGIS StoryMap before it loads) is not a page to draft from.
+    const shell = await readPage('https://x.org', deps({ direct: page('<title>App</title><div id="root"></div>'), render: async () => 'short' }));
+    expect(shell).toMatchObject({ text: null, reason: 'The page has no readable text. A real browser found no readable text either.' });
   });
 
   it('does not render missing or unresolvable pages', async () => {
@@ -162,7 +167,8 @@ describe('link check and bulk queue on bot-protected sites', () => {
 
   it('does not add a link note for a protected site the browser read', () => {
     const link = classifyLink({ kind: 'response', status: 403, body: '', headers: { server: 'AkamaiGHost' } });
-    const done = afterScan(row({ link }), { draft: emptyDraft(), itemType: null, learnedFrom: 0, hasThumb: false, thumbNote: null }, []);
+    const draft = { ...emptyDraft(), resource_name: 'Esri blog post' };
+    const done = afterScan(row({ link }), { draft, itemType: null, learnedFrom: 0, hasThumb: false, thumbNote: null }, []);
     expect(done.message).toBeNull();
   });
 });

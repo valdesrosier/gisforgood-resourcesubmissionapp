@@ -154,6 +154,13 @@ describe('queue transitions', () => {
     expect(nextReviewable([scanned])?.id).toBe(scanned.id);
   });
 
+  it('notes an empty AI draft on a scanned row', () => {
+    const r = afterCheck(row('https://example.org/shell'), ok, catalog).row;
+    const scanned = afterScan(r, { draft: emptyDraft(), itemType: null, learnedFrom: 0, hasThumb: false, thumbNote: null }, catalog);
+    expect(scanned.status).toBe('ready');
+    expect(scanned.message).toContain('almost nothing to read');
+  });
+
   it('moves a failed scan to attention and lets it be retried; interrupted rows resume', () => {
     const failed = afterScanError(row('https://x.org', { link: blocked }), 'The page could not be read.');
     expect(failed).toMatchObject({ status: 'attention', attempts: 1 });

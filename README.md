@@ -153,20 +153,28 @@ the ArcGIS sharing REST API (`shared/arcgisItem.ts`):
   `/apps/View/index.html?appid=`, `/home/item.html?id=`, `/home/webmap/viewer.html?webmap=`, and Hub
   `/datasets|maps|apps|documents/<id>` paths. A Hub site home page, including one on a custom domain, is
   resolved to its site item through the Hub domain registry (`hub.arcgis.com/utilities/domains/<host>`).
+  **ArcGIS Enterprise** portals on their own domains are recognized over https by their app, home or
+  sharing paths behind an optional web adaptor, for example
+  `https://geoportal.un.org/arcgis/apps/storymaps/stories/<id>`, `/portal/home/item.html?id=` or
+  `/portal/apps/dashboards/<id>`; the item is read from that portal's `<web adaptor>/sharing/rest`.
 - **What is read:** the item (title, type, summary, description, tags, credits, license, dates, owner,
   thumbnail); for app and map types, the display text in `/data` (widget, page and section titles and
   text, StoryMap text blocks); and, one level deep, up to 6 referenced items (maps, layers, embedded apps)
   with the layer titles of up to 3 web maps. This becomes an "ArcGIS item context" block in the prompt;
   `resource_format` always includes the format implied by the item type, and an empty `publication_yr`
   falls back to the item's last-modified date.
-- **Access:** the API reads **public** items anonymously, only over https and only from `*.arcgis.com`
-  sharing and Hub-registry URLs (the same SSRF, size and timeout limits apply). For **non-public** items,
-  the browser reads them with the signed-in user's token (sent only to `*.arcgis.com`, in the
-  `X-Esri-Authorization` header) and posts the compact item context to `/api/extract`. The token never
-  reaches the API.
-- **Thumbnail:** the item thumbnail is preferred; ScreenshotOne is the fallback.
-- **Not covered:** ArcGIS Enterprise portals on custom domains, `arcg.is` short links, and items in
-  organizations whose subscription is disabled. These fall back to page text only.
+- **Access:** the API reads **public** items anonymously, only over https, from `*.arcgis.com` sharing and
+  Hub-registry URLs and from item, `/data` and thumbnail URLs under any portal's sharing API (the same
+  SSRF, size and timeout limits apply). For **non-public** ArcGIS Online items, the browser reads them
+  with the signed-in user's token (sent only to `*.arcgis.com`, in the `X-Esri-Authorization` header) and
+  posts the compact item context to `/api/extract`. The token never reaches the API, and it is never sent
+  to an Enterprise portal, so only public Enterprise items are read.
+- **Thumbnail:** the item thumbnail is preferred, even over an early page screenshot; ScreenshotOne is the
+  fallback. (A screenshot of a StoryMap often catches its loading screen.)
+- **Not covered:** non-public Enterprise items, `arcg.is` short links, and items in organizations whose
+  subscription is disabled. These fall back to page text only. A page with almost no readable text (a
+  JavaScript shell with no item behind it) is reported as unreadable, so the submitter can upload a
+  screenshot or paste the text, and an AI draft that comes back empty is flagged on the review form.
 
 ## Setup reminders
 
