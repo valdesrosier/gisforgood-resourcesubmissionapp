@@ -32,11 +32,11 @@ const REGION_OPTIONS: ComboOption[] = REGION_COUNTRY.map((r) => ({
 const len = (field: string): number | undefined => (FIELD_LENGTHS as Record<string, number>)[field];
 
 const HUB_LABELS: Record<(typeof HUB_FIELDS)[number], string> = {
-  npoHub_visibility: 'Appears on Nonprofit Hub',
-  humHub_visibility: 'Appears on Humanitarian Hub',
-  susdevHub_visibility: 'Appears on Sustainable Development Hub',
-  salamaHub_visibility: 'Appears on SALAMA',
-  drpHub_visibility: 'Appears on DRP Hub',
+  npoHub_visibility: 'Add to Nonprofit Hub',
+  humHub_visibility: 'Add to Humanitarian Hub',
+  susdevHub_visibility: 'Add to Sustainable Development Hub',
+  salamaHub_visibility: 'Add to SALAMA',
+  drpHub_visibility: 'Add to DRP Hub',
 };
 
 const SUBSET_LABELS: Record<string, string> = {
@@ -281,10 +281,21 @@ export function ReviewForm(props: {
       </section>
 
       <section className="form-section">
-        <h3 className="section-title">Priority and hub visibility (optional)</h3>
+        <h3 className="section-title">Priority (optional)</h3>
+        <p className="section-help">
+          Sets the order in which the Resource Explorer assistant presents results: priority resources come
+          first, and lower-priority ones are de-emphasised. Leave blank for most resources.
+        </p>
         <SelectField label="Priority" options="priority" value={d.priority}
-          onChange={(v) => set('priority')(v as Priority | null)}
-          hint="Leave blank unless the resource should be featured or de-emphasised." />
+          onChange={(v) => set('priority')(v as Priority | null)} />
+      </section>
+
+      <section className="form-section">
+        <h3 className="section-title">Hub Visibility Settings (for hub owners)</h3>
+        <p className="section-help">
+          Controls whether this resource appears on each GIS for Good Hub. Usually unnecessary: only set these
+          if you own one of these Hubs or know what content belongs on it. Leave them blank otherwise.
+        </p>
         {HUB_FIELDS.map((f) => {
           const forced = f === 'drpHub_visibility' && drp;
           return (

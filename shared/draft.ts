@@ -71,6 +71,11 @@ export const HUB_FIELDS = [
   'npoHub_visibility', 'humHub_visibility', 'susdevHub_visibility', 'salamaHub_visibility', 'drpHub_visibility',
 ] as const satisfies readonly (keyof ResourceDraft)[];
 
+/** A draft with no name, description or organization: the AI found next to nothing to draft from. */
+export function isEmptyDraft(d: ResourceDraft): boolean {
+  return !d.resource_name?.trim() && !d.short_desc_2000?.trim() && !d.organization?.trim();
+}
+
 export function emptyDraft(): ResourceDraft {
   return {
     resource_type: null, resource_name: null, resource_url: null, drp_YN: null,

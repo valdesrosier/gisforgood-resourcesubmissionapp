@@ -16,7 +16,7 @@ import { cleanPastedText, MIN_PASTED_TEXT, readPage, type PageRead } from '../..
 import { cleanPageImages } from '../../shared/pageImages';
 import {
   buildItemContext, formatForItemType, gatherArcgisItem, hubLookupHost, isAllowedArcgisApiUrl,
-  resolveArcgisRef, resolveHubSite, sanitizeBundle, thumbnailUrlFor,
+  isPublicSharingItemUrl, resolveArcgisRef, resolveHubSite, sanitizeBundle, thumbnailUrlFor,
   type ArcgisBundle, type FetchJson,
 } from '../../shared/arcgisItem';
 import { RESOURCE_FORMAT } from '../../shared/codes';
@@ -143,9 +143,12 @@ Return one JSON object matching the schema. Rules:
 ## Vocabulary (code: label (definition))
 ${vocabularyBlock()}`;
 
-/** Anonymous JSON GET against ArcGIS Online sharing/Hub hosts only, with the SSRF and size limits. */
+/**
+ * Anonymous JSON GET against ArcGIS Online sharing/Hub hosts and public item URLs on Enterprise
+ * portals, with the SSRF and size limits.
+ */
 async function fetchArcgisJson(target: string): Promise<any> {
-  const res = await fetchPublicPage(target, { allowUrl: isAllowedArcgisApiUrl });
+  const res = await fetchPublicPage(target, { allowUrl: (u) => isAllowedArcgisApiUrl(u) || isPublicSharingItemUrl(u) });
   if (!res.ok) throw new Error(`arcgis ${res.status}`);
   return JSON.parse(await res.text());
 }

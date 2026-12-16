@@ -174,7 +174,8 @@ function unreadableReason(direct: DirectFetch): string {
 
 /**
  * Direct fetch first; the browser-rendered fallback only when needsRenderedFallback says so.
- * A thin but successful direct read is still used when the fallback is unavailable or fails.
+ * A thin but successful direct read is still used when the fallback is unavailable or fails, as
+ * long as it holds at least MIN_PASTED_TEXT characters; less is not enough to draft from.
  */
 export async function readPage(url: string, deps: PageReadDeps): Promise<PageRead> {
   let direct: DirectFetch;
@@ -219,7 +220,7 @@ export async function readPage(url: string, deps: PageReadDeps): Promise<PageRea
     }
   }
   const thin = direct.kind === 'response' && !direct.protection && direct.status >= 200 && direct.status < 300;
-  if (thin && direct.kind === 'response' && direct.text) {
+  if (thin && direct.kind === 'response' && direct.text.length >= MIN_PASTED_TEXT) {
     return { text: direct.text, source: 'page', protection: null, reason: null };
   }
   const reason = unreadableReason(direct);

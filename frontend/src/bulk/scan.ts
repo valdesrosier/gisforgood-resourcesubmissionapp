@@ -45,7 +45,8 @@ export async function scanResource(
     prep ? Promise.resolve(null) : captureScreenshot(url),
   ]);
   let thumb: Thumbnail | null = itemThumb;
-  if (!thumb && !early?.image && res.arcgis?.thumbnailUrl) thumb = await fetchItemThumbnail(res.arcgis.thumbnailUrl);
+  // The item thumbnail beats a speculative screenshot, which may show only an app's loading screen.
+  if (!thumb && res.arcgis?.thumbnailUrl) thumb = await fetchItemThumbnail(res.arcgis.thumbnailUrl);
   if (!thumb) {
     const shot = early ?? (await captureScreenshot(url));
     if (shot.image) thumb = { blob: base64ToBlob(shot.image, shot.contentType ?? 'image/png'), filename: 'thumbnail.png' };

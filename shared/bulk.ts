@@ -3,7 +3,7 @@
  * the URLs, and hold the pure queue state transitions. Every row is still reviewed and submitted one
  * at a time through the normal review form; nothing here writes to ArcGIS.
  */
-import type { ResourceDraft } from './draft';
+import { isEmptyDraft, type ResourceDraft } from './draft';
 import { findRelated, normalizeUrl, type CatalogRecord, type RelatedMatch } from './duplicates';
 import type { LinkCheckResult } from './linkcheck';
 import { isValidGlide, normalizeGlide } from './glide';
@@ -322,6 +322,7 @@ export function afterScan(
   // A protected site that the browser fallback read is not worth a note; other refusals are.
   if (row.link && row.link.verdict !== 'ok' && row.link.verdict !== 'protected') notes.push(row.link.reason);
   if (catalog == null) notes.push('The duplicate check could not read the catalog.');
+  if (isEmptyDraft(scan.draft)) notes.push('The AI found almost nothing to read at this link; most fields are empty.');
   return {
     ...row,
     unreadable: false,

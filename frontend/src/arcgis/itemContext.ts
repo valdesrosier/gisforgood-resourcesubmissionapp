@@ -1,6 +1,6 @@
 import {
-  fitBundle, gatherArcgisItem, isAllowedArcgisApiUrl, resolveArcgisRef, thumbnailUrlFor,
-  type ArcgisBundle, type FetchJson,
+  fitBundle, gatherArcgisItem, isAllowedArcgisApiUrl, isArcgisOnlineRef, isPublicSharingItemUrl,
+  resolveArcgisRef, thumbnailUrlFor, type ArcgisBundle, type FetchJson,
 } from '@shared/arcgisItem';
 
 export interface ArcgisPrep {
@@ -14,13 +14,18 @@ export interface ArcgisPrep {
   thumbnailNeedsToken: boolean;
 }
 
+/** A URL the browser may read: with a token, ArcGIS Online sharing only; anonymously, any portal's public item URLs. */
+function mayFetch(target: string, token?: string): boolean {
+  return isAllowedArcgisApiUrl(target) || (!token && isPublicSharingItemUrl(target));
+}
+
 /**
- * Read ArcGIS Online requests from the browser. The token is sent only to https *.arcgis.com
- * sharing URLs, as a header so it never lands in a URL, and never to our own API.
+ * Read ArcGIS requests from the browser. The token is sent only to https *.arcgis.com sharing
+ * URLs, as a header so it never lands in a URL, and never to our own API or an Enterprise portal.
  */
 function arcgisFetch(token?: string): FetchJson {
   return async (target) => {
-    if (!isAllowedArcgisApiUrl(target)) throw new Error('not an ArcGIS sharing URL');
+    if (!mayFetch(target, token)) throw new Error('not an ArcGIS sharing URL');
     const res = await fetch(target, {
       headers: token ? { 'X-Esri-Authorization': `Bearer ${token}` } : undefined,
       credentials: 'omit',
@@ -31,9 +36,10 @@ function arcgisFetch(token?: string): FetchJson {
 }
 
 /**
- * For ArcGIS Online item and app URLs, probe the item anonymously. Public items are left to the
- * API (which reads them itself); for non-public items, gather the item context here with the
- * signed-in user's token. Returns null for other URLs or when the item can't be read.
+ * For ArcGIS item and app URLs, probe the item anonymously. Public items are left to the API
+ * (which reads them itself); for non-public ArcGIS Online items, gather the item context here with
+ * the signed-in user's token (never for Enterprise portals, which the token does not belong to).
+ * Returns null for other URLs or when the item can't be read.
  */
 export async function prepareArcgis(url: string, token?: string): Promise<ArcgisPrep | null> {
   const ref = resolveArcgisRef(url);
@@ -49,7 +55,8 @@ export async function prepareArcgis(url: string, token?: string): Promise<Arcgis
         thumbnailNeedsToken: false,
       };
     }
-    if (!token || ![401, 403, 498, 499].includes(item.error.code) || /^SB_/.test(String(item.error.messageCode ?? ''))) return null;
+    if (!token || !isArcgisOnlineRef(ref)) return null;
+    if (![401, 403, 498, 499].includes(item.error.code) || /^SB_/.test(String(item.error.messageCode ?? ''))) return null;
     const result = await gatherArcgisItem(ref, arcgisFetch(token));
     if (result.status !== 'ok') return null;
     return {
@@ -69,7 +76,7 @@ export async function fetchItemThumbnail(
   thumbnailUrl: string,
   token?: string,
 ): Promise<{ blob: Blob; filename: string } | null> {
-  if (!isAllowedArcgisApiUrl(thumbnailUrl)) return null;
+  if (!mayFetch(thumbnailUrl, token)) return null;
   try {
     const res = await fetch(thumbnailUrl, {
       headers: token ? { 'X-Esri-Authorization': `Bearer ${token}` } : undefined,

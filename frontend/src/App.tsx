@@ -12,7 +12,7 @@ import { useBulkQueue } from './bulk/useBulkQueue';
 import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
 import { draftForReview, nextReviewable, type BulkRow } from '@shared/bulk';
-import { emptyDraft, type ResourceDraft } from '@shared/draft';
+import { emptyDraft, isEmptyDraft, type ResourceDraft } from '@shared/draft';
 import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
 import {
   eventFromDraft, findDuplicateEvent, patchForNewEvent, patchFromEvent, withEventHazard, type EventRecord,
@@ -225,6 +225,13 @@ export default function App() {
       }
       setPhase('entry');
     }
+  }
+
+  /** Back to the link, with the screenshot and paste options open, after an empty AI draft. */
+  function redraftFromContent() {
+    setUnreadable(true);
+    setPhase('entry');
+    window.scrollTo({ top: 0 });
   }
 
   /** Clear the per-resource review state (draft, thumbnail, event, duplicate check, learning). */
@@ -452,6 +459,18 @@ export default function App() {
           <RelatedResources checking={catalog.status === 'loading'} matches={related} acknowledged={relatedAck}
             onContinue={() => setRelatedAck(true)} onStop={bulkRowId ? skipRow : reset}
             stopLabel={bulkRowId ? 'Skip this row' : undefined} />
+          {aiDraft && isEmptyDraft(aiDraft) && (
+            <div className="alert alert--error" role="alert">
+              <span aria-hidden="true">⚠</span>
+              <span>
+                The AI could not draft this resource: it found almost nothing to read at this link, so most
+                fields below are empty. Fill them in yourself
+                {bulkRowId ? '.' : (
+                  <>, or <button type="button" className="link-btn" onClick={redraftFromContent}>draft again from a screenshot or the page text</button>.</>
+                )}
+              </span>
+            </div>
+          )}
           <div className="panel">
             <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload} suggestions={pageShots}
               onUseSuggestion={applyShotAsThumb}
