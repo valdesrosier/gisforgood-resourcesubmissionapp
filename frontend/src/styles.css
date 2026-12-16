@@ -297,10 +297,29 @@ body::before {
   background-repeat: no-repeat;
   padding-right: 38px;
   cursor: pointer;
+  /* Asks the browser for a dark dropdown list (and dark scrollbars) to match the theme. */
+  color-scheme: dark;
 }
 
-.select option {
-  color: #0b1a2e;
+/* The open list is drawn by the browser, so give options an opaque dark background and white text. */
+.select option,
+.select optgroup {
+  color: #fff;
+  background-color: var(--bg-2);
+}
+
+.select option:checked {
+  color: #fff;
+  background-color: var(--teal);
+  /* Chrome ignores background-color on selected options in some list modes but honours an image. */
+  background-image: linear-gradient(var(--teal), var(--teal));
+}
+
+.section-help {
+  margin: -4px 0 16px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
 }
 
 .input--year {
