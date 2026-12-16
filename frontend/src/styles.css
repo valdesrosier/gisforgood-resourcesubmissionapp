@@ -394,6 +394,30 @@ body::before {
   background: #04202b;
 }
 
+/* A value already on a record being edited: selected, can't be removed (ADR-0011). */
+.chip--locked,
+.chip--locked:hover {
+  cursor: default;
+  color: var(--text);
+  background: rgba(31, 182, 201, 0.16);
+  border-color: rgba(31, 182, 201, 0.55);
+  box-shadow: none;
+}
+
+.chip--locked .dot {
+  border-color: var(--teal-bright);
+  background: var(--teal-bright);
+}
+
+.chip-lock {
+  flex: none;
+  opacity: 0.8;
+}
+
+.chips--keywords {
+  margin-bottom: 10px;
+}
+
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;
@@ -868,6 +892,14 @@ body::before {
   font-size: 12.5px;
 }
 
+.related-edit {
+  margin-top: 10px;
+}
+
+.edit-bar {
+  border-color: rgba(31, 182, 201, 0.45);
+}
+
 .related-question {
   margin: 0 0 4px;
   font-weight: 650;
@@ -1085,6 +1117,19 @@ body::before {
 
 .bulk-state {
   min-width: 170px;
+}
+
+.bulk-related {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 0;
+}
+
+.bulk-related li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
 }
 
 .bulk-actions {

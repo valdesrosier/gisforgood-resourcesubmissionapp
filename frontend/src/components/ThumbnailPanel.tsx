@@ -9,8 +9,38 @@ export function ThumbnailPanel(props: {
   error?: string;
   suggestions?: Array<{ id: string; name: string; dataUrl: string }>;
   onUseSuggestion?: (id: string) => void;
+  /**
+   * Editing an existing record (ADR-0011): its thumbnail is kept as is (attachments are never
+   * deleted); a record without one can get one, optionally.
+   */
+  edit?: { hasThumbnail: boolean };
 }) {
-  const { previewUrl, onUpload, error, suggestions, onUseSuggestion } = props;
+  const { previewUrl, onUpload, error, suggestions, onUseSuggestion, edit } = props;
+  if (edit?.hasThumbnail) {
+    return (
+      <div>
+        <h2>Thumbnail</h2>
+        <p className="sub">The existing thumbnail is kept. Editing never removes or replaces it.</p>
+        {previewUrl
+          ? <img src={previewUrl} alt="current thumbnail" className="thumb-preview" />
+          : <p className="help">This resource has an attachment that can't be previewed here; it is kept.</p>}
+      </div>
+    );
+  }
+  if (edit) {
+    return (
+      <div>
+        <h2>Thumbnail</h2>
+        <p className="sub">This resource has no thumbnail yet. You can add one; it is attached when you save. Optional.</p>
+        {previewUrl && <img src={previewUrl} alt="thumbnail preview" className="thumb-preview" />}
+        <div className="filedrop">
+          <span className="field-label" style={{ marginBottom: 0 }}>Add an image</span>
+          <input className="file-input" type="file" accept="image/*"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); }} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div>
       <h2>Thumbnail<span className="req">*</span></h2>

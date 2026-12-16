@@ -4,6 +4,7 @@ import {
   type BulkParseResult, type BulkRow, type BulkStatus,
 } from '@shared/bulk';
 import type { BulkQueue } from '../bulk/useBulkQueue';
+import type { CatalogRecord } from '@shared/duplicates';
 import { readXlsx } from '../bulk/xlsx';
 import { UnreadableFallback } from './UnreadableFallback';
 
@@ -35,8 +36,12 @@ async function parseFile(file: File): Promise<BulkParseResult> {
  * the catalog and drafted in the background. Every row is reviewed and submitted one at a time in the
  * normal review form; there is no "approve all".
  */
-export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => void; onSingle: () => void }) {
-  const { queue, onOpen, onSingle } = props;
+export function BulkImport(props: {
+  queue: BulkQueue; onOpen: (row: BulkRow) => void; onSingle: () => void;
+  /** Open a related catalog record in the review form to edit it (ADR-0011). */
+  onEdit?: (record: CatalogRecord) => void;
+}) {
+  const { queue, onOpen, onSingle, onEdit } = props;
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<BulkParseResult | null>(null);
   const [reading, setReading] = useState(false);
@@ -174,10 +179,20 @@ export function BulkImport(props: { queue: BulkQueue; onOpen: (row: BulkRow) => 
                       </span>
                       {r.message && <div className="bulk-message">{r.message}</div>}
                       {r.status === 'duplicate' && r.related.length > 0 && (
-                        <div className="bulk-message">
-                          {r.related.slice(0, 2).map((m) => m.record.name ?? m.record.url).join('; ')}
-                          {r.related.length > 2 ? ` and ${r.related.length - 2} more` : ''}
-                        </div>
+                        <ul className="bulk-message bulk-related">
+                          {r.related.slice(0, 2).map((m) => (
+                            <li key={String(m.record.id)}>
+                              <span>{m.record.name ?? m.record.url}</span>
+                              {onEdit && typeof m.record.id === 'number' && (
+                                <button type="button" className="link-btn" onClick={() => onEdit(m.record)}
+                                  aria-label={`View or edit the existing resource ${m.record.name ?? m.record.url ?? ''}`.trim()}>
+                                  View / edit
+                                </button>
+                              )}
+                            </li>
+                          ))}
+                          {r.related.length > 2 && <li>and {r.related.length - 2} more</li>}
+                        </ul>
                       )}
                       {r.status === 'submitted' && r.objectId != null && (
                         <div className="bulk-message">Object ID <span className="oid">{r.objectId}</span></div>

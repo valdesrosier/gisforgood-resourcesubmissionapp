@@ -9,6 +9,8 @@ interface GCAppsConfiguration {
   resultsUrl: string;
   /** G4G_AIFeedback hosted table, layer 0 ("Learn from my changes", ADR-0007). Falls back to DEFAULT_FEEDBACK_URL when blank. */
   feedbackUrl: string;
+  /** Update-only `_edit` view, layer 0 ("View / edit this resource", ADR-0011). Falls back to DEFAULT_EDIT_URL when blank. */
+  editUrl: string;
 }
 
 /** The `_form` view of the published v6 layer (docs/migration-v6.md section 4). Override with ARCGIS_LAYER_URL. */
@@ -30,6 +32,14 @@ export const DEFAULT_RESULTS_URL =
 export const DEFAULT_FEEDBACK_URL =
   'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/G4G_AIFeedback/FeatureServer/0';
 
+/**
+ * The update-only `_edit` view of the v6 layer (Query and Update; no Create, no Delete), used to edit
+ * an existing resource with the signed-in contributor's token through group sharing (ADR-0011).
+ * Override with ARCGIS_EDIT_URL.
+ */
+export const DEFAULT_EDIT_URL =
+  'https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_edit/FeatureServer/0';
+
 declare global {
   interface Window {
     __GCAPPS_CONFIG__?: GCAppsConfiguration;
@@ -46,4 +56,5 @@ export const configuration: GCAppsConfiguration = {
   eventsUrl: provided.eventsUrl?.trim() || DEFAULT_EVENTS_URL,
   resultsUrl: provided.resultsUrl?.trim() || DEFAULT_RESULTS_URL,
   feedbackUrl: provided.feedbackUrl?.trim() || DEFAULT_FEEDBACK_URL,
+  editUrl: provided.editUrl?.trim() || DEFAULT_EDIT_URL,
 };

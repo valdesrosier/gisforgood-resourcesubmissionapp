@@ -3,6 +3,7 @@ import { getCurrentUser, signIn, signOut, type SignedInUser } from './auth/arcgi
 import { eventsConfigured, listEvents } from './arcgis/events';
 import { loadCatalog } from './arcgis/catalog';
 import { submitResource, type SubmitResult } from './arcgis/submit';
+import { openForEdit, saveEdit, type EditSaveResult } from './arcgis/edit';
 import { loadFeedback, saveFeedback } from './arcgis/feedback';
 import { scanResource } from './bulk/scan';
 import { ExtractError } from './api/client';
@@ -13,6 +14,7 @@ import { MIN_EXPLANATION, describeDiff, diffDrafts } from '@shared/feedback';
 import { isDrp } from '@shared/conditionals';
 import { draftForReview, nextReviewable, type BulkRow } from '@shared/bulk';
 import { emptyDraft, isEmptyDraft, type ResourceDraft } from '@shared/draft';
+import { rebaseAfterConflict, withLockedTags, type EditConflict, type EditableRecord } from '@shared/editMerge';
 import { findRelated, type Candidate, type CatalogRecord } from '@shared/duplicates';
 import {
   eventFromDraft, findDuplicateEvent, patchForNewEvent, patchFromEvent, withEventHazard, type EventRecord,
@@ -24,7 +26,31 @@ import { ReviewForm, type EventList, type EventMode, type LearnState } from './c
 import { RelatedResources } from './components/RelatedResources';
 import { ThumbnailPanel } from './components/ThumbnailPanel';
 
-type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'review' | 'done' | 'bulk';
+type Phase = 'loading' | 'signedout' | 'entry' | 'drafting' | 'opening' | 'review' | 'done' | 'bulk';
+
+/** An existing catalog record open in the review form (ADR-0011). */
+interface EditSession {
+  /** The record as last read: its tags are locked, and it is the base of the save-time merge. */
+  record: EditableRecord;
+  /** Where Cancel and the done screen go back to. */
+  returnTo: 'entry' | 'bulk';
+  /** Bumped when the form is reloaded from the live record after a conflict. */
+  version: number;
+  hasThumbnail: boolean;
+}
+
+const showValue = (v: unknown) => {
+  if (Array.isArray(v)) return v.length ? v.join(', ') : 'blank';
+  return v == null || v === '' ? 'blank' : `“${String(v)}”`;
+};
+
+/** Plain-words warning after a save found someone else's changes to the same fields. */
+function conflictNotice(conflicts: EditConflict[]): string {
+  const fields = conflicts.map((c) => `${c.label} (they set ${showValue(c.theirs)}, you set ${showValue(c.yours)})`);
+  return `Someone else changed this resource while you were editing it, so nothing was saved yet. Their changes are now `
+    + `loaded, and your answer is kept in ${conflicts.length === 1 ? 'this field' : 'these fields'}: ${fields.join('; ')}. `
+    + `Check ${conflicts.length === 1 ? 'it' : 'them'} and save again.`;
+}
 
 const EVENT_FIELDS: readonly string[] = ['glide_number', 'event_hzrd_type', 'event_name', 'event_start_date', 'event_desc'];
 
@@ -57,6 +83,10 @@ export default function App() {
   const [itemType, setItemType] = useState<string | null>(null);
   const [learn, setLearn] = useState<LearnState>({ enabled: false, explanation: '' });
   const [feedbackSaved, setFeedbackSaved] = useState<boolean | null>(null);
+  // Editing an existing record (ADR-0011).
+  const [editing, setEditing] = useState<EditSession | null>(null);
+  const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [editResult, setEditResult] = useState<Exclude<EditSaveResult, { status: 'conflict' }> | null>(null);
   const changes = useMemo(() => (aiDraft ? describeDiff(diffDrafts(aiDraft, draft)) : []), [aiDraft, draft]);
   /** GLIDE number whose hazard and country were last prefilled for a new disaster. */
   const prefilledGlide = useRef<string | null>(null);
@@ -71,6 +101,13 @@ export default function App() {
 
   const drp = isDrp(draft);
   const glide = isValidGlide(draft.glide_number) ? normalizeGlide(draft.glide_number) : null;
+
+  // While editing, tags already on the record stay on the draft whatever changed it (form, disaster pick).
+  useEffect(() => {
+    if (!editing) return;
+    const locked = withLockedTags(editing.record.draft, draft);
+    if (JSON.stringify(locked) !== JSON.stringify(draft)) setDraft(locked);
+  }, [editing, draft]);
   const registered = eventList.status === 'ready' ? eventList.events : null;
 
   // DRP: load the registered disasters for the picker (reloaded after a reset, so new events appear).
@@ -99,13 +136,22 @@ export default function App() {
     if (!drp || eventMode !== 'new' || !glide) return;
     const match = registered?.find((e) => e.glide_number === glide);
     if (match) {
+      // An edited record's own disaster: show it as picked, but keep the record's stored fields as they are.
+      const own = editing?.record.draft.glide_number;
+      if (editing && isValidGlide(own) && normalizeGlide(own) === glide) {
+        setEventMode('pick');
+        setPickedEvent(match);
+        setEventNotice(null);
+        prefilledGlide.current = null;
+        return;
+      }
       pickEvent(match, `${glide} is already registered, so this resource uses that disaster.`);
       return;
     }
     if (prefilledGlide.current === glide) return;
     prefilledGlide.current = glide;
     setDraft((d) => ({ ...d, ...patchForNewEvent(d, glide) }));
-  }, [drp, eventMode, glide, registered]);
+  }, [drp, eventMode, glide, registered, editing]);
 
   // New disaster without a GLIDE number that matches a registered one by name, hazard and date.
   const eventDuplicate = useMemo(() => {
@@ -129,7 +175,8 @@ export default function App() {
   const needsRelatedAck = related.length > 0 && !relatedAck;
 
   const issues = useMemo<DraftIssue[]>(() => {
-    let list = validateDraft(draft, { hasThumbnail: thumb != null });
+    // An edited record keeps its thumbnail, or has none (adding one is optional).
+    let list = validateDraft(draft, { hasThumbnail: editing != null || thumb != null });
     if (drp) {
       if (!eventsConfigured()) {
         list.unshift({ field: 'glide_number', message: 'The Events table is not configured, so DRP resources cannot be submitted yet.' });
@@ -158,7 +205,7 @@ export default function App() {
       list.unshift({ field: 'resource_url', message: 'We already have related resources (listed at the top). Confirm you still want to submit.' });
     }
     return list;
-  }, [draft, thumb, drp, eventMode, eventList, pickedEvent, needsRelatedAck, learn]);
+  }, [draft, thumb, editing, drp, eventMode, eventList, pickedEvent, needsRelatedAck, learn]);
   useEffect(() => {
     getCurrentUser()
       .then(async (currentUser) => {
@@ -243,6 +290,7 @@ export default function App() {
     prefilledGlide.current = null;
     setScanned(null); setRelatedAck(false); setCatalog({ status: 'idle' });
     setAiDraft(null); setItemType(null); setLearn({ enabled: false, explanation: '' }); setFeedbackSaved(null);
+    setEditing(null); setEditNotice(null); setEditResult(null);
   }
 
   /** Open a scanned bulk row in the normal review form. */
@@ -266,14 +314,19 @@ export default function App() {
     showThumb(await queue.loadThumb(row.id));
   }
 
-  /** Back to the bulk queue, keeping the reviewer's edits on the row. A picked disaster is re-picked next time. */
-  function leaveRow() {
-    if (bulkRowId && phase === 'review') {
+  /** Keep the reviewer's edits on the open bulk row. A picked disaster is re-picked next time. */
+  function stashRow() {
+    if (bulkRowId && phase === 'review' && !editing) {
       const keep = drp && eventMode === 'pick'
         ? { ...draft, glide_number: null, event_hzrd_type: null, event_name: null, event_start_date: null, event_desc: null }
         : draft;
       queue.saveDraft(bulkRowId, keep);
     }
+  }
+
+  /** Back to the bulk queue, keeping the reviewer's edits on the row. */
+  function leaveRow() {
+    stashRow();
     clearReview();
     setBulkRowId(null);
     setPhase('bulk');
@@ -301,9 +354,76 @@ export default function App() {
     if (bulkRowId) void queue.saveThumb(bulkRowId, image).catch(() => undefined);
   }
 
+  /**
+   * Open an existing catalog record in the review form to edit it (ADR-0011). No AI runs over it.
+   * From a bulk row, the row's draft is kept and Cancel goes back to the queue.
+   */
+  async function openEdit(rec: CatalogRecord) {
+    if (typeof rec.id !== 'number') return;
+    const returnTo = bulkRowId || phase === 'bulk' ? 'bulk' : 'entry';
+    stashRow();
+    clearReview();
+    setBulkRowId(null);
+    setPhase('opening');
+    window.scrollTo({ top: 0 });
+    try {
+      const { record, thumbnail } = await openForEdit(rec.id);
+      const d = record.draft;
+      setDraft(d);
+      setEditing({ record, returnTo, version: 1, hasThumbnail: thumbnail.count !== 0 });
+      setPreviewUrl(thumbnail.previewUrl);
+      // The record's disaster: picked automatically when its GLIDE number is registered.
+      if (d.drp_YN === 'yes' && (d.glide_number || d.event_name)) {
+        setEventMode('new');
+        // Never overwrite the record's hazard and country from its own GLIDE number.
+        prefilledGlide.current = isValidGlide(d.glide_number) ? normalizeGlide(d.glide_number) : null;
+      }
+      setPhase('review');
+    } catch (err: any) {
+      setError(`Could not open that resource for editing. ${err?.message ?? ''}`.trim());
+      setPhase(returnTo);
+    }
+  }
+
+  function cancelEdit() {
+    const to = editing?.returnTo ?? 'entry';
+    clearReview();
+    setPhase(to);
+    window.scrollTo({ top: 0 });
+  }
+
+  async function handleSaveEdit(session: EditSession) {
+    setSubmitting(true);
+    try {
+      const r = await saveEdit(session.record, draft, {
+        newEvent: drp && eventMode === 'new',
+        thumbnail: session.hasThumbnail ? null : thumb,
+      });
+      if (r.status === 'conflict') {
+        setEditing({ ...session, record: r.live, version: session.version + 1 });
+        setDraft(rebaseAfterConflict(r.merge));
+        setEditNotice(conflictNotice(r.merge.conflicts));
+        setShowErrors(false);
+        window.scrollTo({ top: 0 });
+        return;
+      }
+      catalogStale.current = true;
+      setEditResult(r);
+      setPhase('done');
+    } catch (err: any) {
+      setError(err?.message ?? 'Saving failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleSubmit() {
     setError(null);
     setShowErrors(true);
+    if (editing) {
+      if (issues.length === 0) await handleSaveEdit(editing);
+      return;
+    }
     if (needsRelatedAck) document.getElementById('related-resources')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (issues.length > 0) return;
     setSubmitting(true);
@@ -430,7 +550,7 @@ export default function App() {
       )}
 
       {phase === 'bulk' && (
-        <BulkImport queue={queue} onOpen={(row) => void openRow(row)} onSingle={reset} />
+        <BulkImport queue={queue} onOpen={(row) => void openRow(row)} onSingle={reset} onEdit={(r) => void openEdit(r)} />
       )}
 
       {phase === 'drafting' && (
@@ -442,8 +562,33 @@ export default function App() {
         </div>
       )}
 
+      {phase === 'opening' && (
+        <div className="panel">
+          <div className="status"><span className="spinner" aria-hidden="true" /> Opening the existing resource…</div>
+        </div>
+      )}
+
       {phase === 'review' && (
         <>
+          {editing && (
+            <div className="panel bulk-bar edit-bar" role="region" aria-label="Editing an existing resource">
+              <span>
+                <strong>Editing an existing resource</strong> · object ID <span className="oid">{editing.record.objectId}</span>
+                {editing.record.editDate != null && <> · last saved {new Date(editing.record.editDate).toLocaleDateString()}</>}
+              </span>
+              <span className="bulk-bar-actions">
+                <button type="button" className="btn btn--sm" onClick={cancelEdit}>
+                  {editing.returnTo === 'bulk' ? '← Back to queue' : 'Cancel'}
+                </button>
+              </span>
+            </div>
+          )}
+          {editNotice && (
+            <div className="alert alert--error" role="alert">
+              <span aria-hidden="true">⚠</span>
+              <span>{editNotice}</span>
+            </div>
+          )}
           {bulkRowId && (
             <div className="panel bulk-bar" role="region" aria-label="Bulk import">
               <span>
@@ -458,7 +603,7 @@ export default function App() {
           )}
           <RelatedResources checking={catalog.status === 'loading'} matches={related} acknowledged={relatedAck}
             onContinue={() => setRelatedAck(true)} onStop={bulkRowId ? skipRow : reset}
-            stopLabel={bulkRowId ? 'Skip this row' : undefined} />
+            stopLabel={bulkRowId ? 'Skip this row' : undefined} onEdit={(r) => void openEdit(r)} />
           {aiDraft && isEmptyDraft(aiDraft) && (
             <div className="alert alert--error" role="alert">
               <span aria-hidden="true">⚠</span>
@@ -473,7 +618,7 @@ export default function App() {
           )}
           <div className="panel">
             <ThumbnailPanel previewUrl={previewUrl} onUpload={handleUpload} suggestions={pageShots}
-              onUseSuggestion={applyShotAsThumb}
+              onUseSuggestion={applyShotAsThumb} edit={editing ? { hasThumbnail: editing.hasThumbnail } : undefined}
               error={showErrors ? issues.find((i) => i.field === 'thumbnail')?.message : undefined} />
           </div>
           <div className="panel">
@@ -483,12 +628,55 @@ export default function App() {
               eventNotice={eventNotice} eventDuplicate={eventDuplicate}
               learn={learn} onLearn={(patch) => setLearn((l) => ({ ...l, ...patch }))} changes={changes}
               issues={issues} showErrors={showErrors}
-              onSubmit={handleSubmit} submitting={submitting} />
+              onSubmit={handleSubmit} submitting={submitting}
+              edit={editing ? { original: editing.record.draft, version: editing.version } : null} />
           </div>
         </>
       )}
 
-      {phase === 'done' && (
+      {phase === 'done' && editResult && (
+        <div className="panel" style={{ textAlign: 'center' }}>
+          <div className="done-badge" aria-hidden="true">✓</div>
+          {editResult.status === 'saved' ? (
+            <>
+              <h2>Changes saved</h2>
+              <p className="sub">
+                Your changes are live in the catalog (object ID <span className="oid">{editResult.objectId}</span>).
+              </p>
+              {editResult.changed.length > 0 && (
+                <p className="sub">Updated: {editResult.changed.join(', ')}.</p>
+              )}
+              {editResult.changedElsewhere && (
+                <p className="sub">Someone else also edited this resource while you had it open; their changes were kept alongside yours.</p>
+              )}
+              {editResult.eventCreated && (
+                <p className="sub">Registered the new disaster event <span className="oid">{editResult.eventCreated}</span>.</p>
+              )}
+              {editResult.eventReused && (
+                <p className="sub"><span className="oid">{editResult.eventReused}</span> was already registered, so the resource uses that disaster.</p>
+              )}
+            </>
+          ) : (
+            <>
+              <h2>Nothing to save</h2>
+              <p className="sub">You didn’t change anything, so the resource was left as it was.</p>
+            </>
+          )}
+          {editResult.thumbnailAdded && <p className="sub">The thumbnail was added.</p>}
+          {thumb && !editResult.thumbnailAdded && editing && !editing.hasThumbnail && (
+            <p className="sub">The thumbnail could not be added. Ask a catalog administrator to add it.</p>
+          )}
+          <div className="actions actions--center">
+            {editing?.returnTo === 'bulk' ? (
+              <button type="button" className="btn btn--primary btn--lg" onClick={cancelEdit}>Back to queue</button>
+            ) : (
+              <button type="button" className="btn btn--primary btn--lg" onClick={reset}>Submit a resource</button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {phase === 'done' && !editResult && (
         <div className="panel" style={{ textAlign: 'center' }}>
           <div className="done-badge" aria-hidden="true">✓</div>
           <h2>Submitted</h2>

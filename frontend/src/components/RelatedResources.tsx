@@ -1,4 +1,4 @@
-import type { RelatedMatch } from '@shared/duplicates';
+import type { CatalogRecord, RelatedMatch } from '@shared/duplicates';
 
 const safeLink = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null);
 
@@ -14,8 +14,10 @@ export function RelatedResources(props: {
   onStop: () => void;
   /** Label for the stop button (bulk import skips the row instead of starting over). */
   stopLabel?: string;
+  /** Open a match in the review form to add to it instead (ADR-0011). Omitted when editing is unavailable. */
+  onEdit?: (record: CatalogRecord) => void;
 }) {
-  const { checking, matches, acknowledged, onContinue, onStop, stopLabel } = props;
+  const { checking, matches, acknowledged, onContinue, onStop, stopLabel, onEdit } = props;
   if (checking) {
     return (
       <div className="panel related related--checking" role="status">
@@ -33,6 +35,7 @@ export function RelatedResources(props: {
       </h2>
       <p className="sub">
         Check that yours is not already in the catalog. If it is a different resource, or a new version, you can still submit it.
+        {onEdit ? ' If it is the same resource, you can view and edit the existing entry instead, for example to add tags or context.' : ''}
       </p>
       <ul className="related-list">
         {matches.map(({ record: r, reasons }) => {
@@ -46,6 +49,11 @@ export function RelatedResources(props: {
               {r.url && <div className="related-url">{r.url}</div>}
               {meta && <div className="related-meta">{meta}</div>}
               <div className="related-why">{reasons.join(' · ')}</div>
+              {onEdit && typeof r.id === 'number' && (
+                <button type="button" className="btn btn--sm related-edit" onClick={() => onEdit(r)}>
+                  View / edit this resource
+                </button>
+              )}
             </li>
           );
         })}

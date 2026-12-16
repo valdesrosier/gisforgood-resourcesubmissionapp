@@ -60,6 +60,7 @@ items in ArcGIS Online if wanted (the app uses URLs, not titles).
 | Source layer | `ec57d39d39c64e7caa66745c9dad64ac` | `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667/FeatureServer/0` | private |
 | `_form` view | `fcf8cef6f6834351895fe06c419c15fb` | `…/service_ae106f138c834db8afc44b2ecf66f667_form/FeatureServer/0` | private |
 | `_results` view | `a96a4cd770fd4fd2bd16a9ea9c418b8e` | `…/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0` | private |
+| `_edit` view | `53cf1fea2a134195ab24e2c94f08bf2c` | `…/service_ae106f138c834db8afc44b2ecf66f667_edit/FeatureServer/0` | private |
 | Web map | `00b0a98ba39f40c49af67e403b1d7ef6` | | private |
 
 Post-publish check (read-only):
@@ -82,6 +83,7 @@ Post-publish check (read-only):
 |---|---|---|---|
 | `_form` (submission) | **Create only.** No Query, Update or Delete. Geometry required (`enableNullGeometry: false`); the app and Survey123 always send a point | All v6 fields | Private, shared with "GIS for Good Resource Assistant - Submission Access" (`9186adcbd0934f028d64ba258c84501a`) and "GIS for Good Resource Assistant Group". **Not Everyone**: submitters sign in (ADR-0008) |
 | `_results` (duplicate check) | **Query only** (Extract turned off) | All v6 fields, including `Creator` / `Editor` | Same as `_form`. The app reads it with the submitter's token |
+| `_edit` (edit an existing resource, ADR-0011) | **Query and Update only.** No Create or Delete; no anonymous access | All v6 fields except `Creator`, `Editor`, `CreationDate`, `status`, `thumbnailURL`, `evt_found_note`, `evt_new_note`; attachments on | Same as `_form`. Created by `scripts/edit-view/` |
 | Catalog (public, outside this app) | **Query only** | All v6 fields and attachments. Leave out `Creator`, `Editor` (usernames), `evt_found_note` and `evt_new_note` | Everyone, plus the groups Experience Builder and Sal use |
 
 - **Status.** Survey123 created the `_form` view (item `fcf8cef6f6834351895fe06c419c15fb`). It already
@@ -208,6 +210,7 @@ The v6 URLs and item IDs (section 1):
 | This app: Events | `ARCGIS_EVENTS_URL` | Nothing to set: defaults to `DRP_Events/FeatureServer/0` |
 | This app: duplicate check | `ARCGIS_RESULTS_URL` (`resultsUrl` in `_config.js`) | Nothing to set: defaults to the `_results` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_results/FeatureServer/0`, read with the submitter's token through the Submission Access group (section 2) |
 | This app: learning (ADR-0007) | `ARCGIS_FEEDBACK_URL` (`feedbackUrl` in `_config.js`) | Nothing to set: defaults to `G4G_AIFeedback/FeatureServer/0` (item `9ea9c47a45684a81b6b5fc893905c1e5`, `scripts/feedback-table/`) |
+| This app: editing (ADR-0011) | `ARCGIS_EDIT_URL` (`editUrl` in `_config.js`) | Nothing to set: defaults to the `_edit` view `https://services.arcgis.com/LG9Yn2oFqZi5PnO5/arcgis/rest/services/service_ae106f138c834db8afc44b2ecf66f667_edit/FeatureServer/0` (item `53cf1fea2a134195ab24e2c94f08bf2c`, `scripts/edit-view/`) |
 | This app: OAuth | `ARCGIS_CLIENT_ID`, redirect URI | Unchanged |
 | Survey123 | Survey share link | `https://survey123.arcgis.com/share/2e375c7d13204031887c5915a8b92f19` |
 | Pages that link to the survey | Hub pages, "Submit a resource" buttons and emails | v6 share link (above) |

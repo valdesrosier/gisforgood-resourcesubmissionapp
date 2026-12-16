@@ -12,7 +12,8 @@ import { HUB_FIELDS, type ResourceDraft } from '@shared/draft';
 import { eventLabel, withEventHazard, type EventDuplicate, type EventRecord } from '@shared/events';
 import { normalizeGlide } from '@shared/glide';
 import type { DraftIssue } from '@shared/validate';
-import { Combobox, DateField, MultiSelectField, SelectField, TextField, type ComboOption } from './fields';
+import { heldGates, splitKeywords } from '@shared/editMerge';
+import { Combobox, DateField, KeywordsAddField, MultiSelectField, SelectField, TextField, type ComboOption } from './fields';
 import { FEEDBACK_LENGTHS } from '@shared/feedback';
 import { eventOption, hazardLabel } from './comboFilter';
 
@@ -55,6 +56,15 @@ const SUBSET_LABELS: Record<string, string> = {
 
 export interface LearnState { enabled: boolean; explanation: string }
 
+/** Editing a resource already in the catalog (ADR-0011): its tags as opened are locked. */
+export interface EditContext {
+  original: ResourceDraft;
+  /** Changes when the form is reloaded from the live record (after a conflict), to reset local inputs. */
+  version: number;
+}
+
+const GATE_LOCK_HINT = 'Locked: this resource already has values here, and existing tags cannot be removed.';
+
 export function ReviewForm(props: {
   draft: ResourceDraft;
   onChange: (patch: Partial<ResourceDraft>) => void;
@@ -79,11 +89,21 @@ export function ReviewForm(props: {
   showErrors: boolean;
   onSubmit: () => void;
   submitting: boolean;
+  /** Set when editing an existing record: tags already on it are locked and there is no AI learning. */
+  edit?: EditContext | null;
 }) {
   const {
     draft: d, onChange, eventsConfigured, eventMode, onEventMode, eventList, pickedEvent, onPickEvent, eventNotice,
-    eventDuplicate, learn, onLearn, changes, issues, showErrors, onSubmit, submitting,
+    eventDuplicate, learn, onLearn, changes, issues, showErrors, onSubmit, submitting, edit,
   } = props;
+  const original = edit?.original ?? null;
+  const held = useMemo(() => (original ? heldGates(original) : new Set<keyof ResourceDraft>()), [original]);
+  /** Tags already on the record being edited; none for a new submission. */
+  const lockedOf = (k: keyof ResourceDraft): string[] | undefined => {
+    const v = original?.[k];
+    return Array.isArray(v) && v.length ? v : undefined;
+  };
+  const gateHint = (k: keyof ResourceDraft) => (held.has(k) ? GATE_LOCK_HINT : undefined);
   const set = <K extends keyof ResourceDraft>(k: K) => (v: ResourceDraft[K]) =>
     onChange({ [k]: v } as Partial<ResourceDraft>);
   const err = (field: DraftIssue['field']) =>
@@ -99,8 +119,20 @@ export function ReviewForm(props: {
 
   return (
     <div>
-      <h2>Review the draft</h2>
-      <p className="sub">Every field was drafted from the page. Check and edit before submitting.</p>
+      {edit ? (
+        <>
+          <h2>Edit this resource</h2>
+          <p className="sub">
+            You can change single answers such as the name, date or description, add tags, and set Hubs. Tags already
+            on the resource are locked (marked with a padlock) and can't be removed. Changes go live when you save.
+          </p>
+        </>
+      ) : (
+        <>
+          <h2>Review the draft</h2>
+          <p className="sub">Every field was drafted from the page. Check and edit before submitting.</p>
+        </>
+      )}
 
       <section className="form-section">
         <h3 className="section-title">Resource information</h3>
@@ -187,11 +219,17 @@ export function ReviewForm(props: {
         <TextField label="Short description" required multiline maxLength={len('short_desc_2000')}
           value={d.short_desc_2000} onChange={set('short_desc_2000')} error={err('short_desc_2000')}
           hint="Focus on what challenge this solution addresses rather than the tools used." />
-        <MultiSelectField label="Format of resource" required options="resource_format" value={d.resource_format}
+        <MultiSelectField label="Format of resource" required options="resource_format" value={d.resource_format} locked={lockedOf('resource_format')}
           onChange={set('resource_format')} error={err('resource_format')} />
-        <TextField label="Keywords" multiline maxLength={len('keywords')} value={d.keywords}
-          onChange={set('keywords')} error={err('keywords')}
-          hint="Five to fifteen comma-separated search terms in everyday language: acronyms, synonyms, places, products." />
+        {edit ? (
+          <KeywordsAddField key={edit.version} label="Keywords" value={d.keywords}
+            locked={splitKeywords(original?.keywords)} onChange={set('keywords')} error={err('keywords')}
+            hint="Add search terms in everyday language, separated by commas. Existing keywords can't be removed." />
+        ) : (
+          <TextField label="Keywords" multiline maxLength={len('keywords')} value={d.keywords}
+            onChange={set('keywords')} error={err('keywords')}
+            hint="Five to fifteen comma-separated search terms in everyday language: acronyms, synonyms, places, products." />
+        )}
         {showsRegionCountry(d) && (
           <Combobox id="region-country" label="Region or Country of Relevance" required
             options={REGION_OPTIONS} value={d.region_country} onChange={set('region_country')}
@@ -208,7 +246,7 @@ export function ReviewForm(props: {
 
       <section className="form-section">
         <h3 className="section-title">Data categories</h3>
-        <MultiSelectField label="Data or information categories" options="data_type" value={d.data_type}
+        <MultiSelectField label="Data or information categories" options="data_type" value={d.data_type} locked={lockedOf('data_type')}
           onChange={set('data_type')} hint="Leave empty if it is not a data resource." />
       </section>
 
@@ -216,15 +254,15 @@ export function ReviewForm(props: {
         <h3 className="section-title">Use cases</h3>
         <SelectField label="Is this resource use-case generic?" required options="generic_yn"
           value={d.use_case_generic} onChange={(v) => set('use_case_generic')(v as YesNo | null)}
-          error={err('use_case_generic')} />
+          error={err('use_case_generic')} readOnly={held.has('use_case_generic')} hint={gateHint('use_case_generic')} />
         {showsUseCaseBroad(d) && (
           <MultiSelectField label="Select applicable use-case clusters" required options="use_case_broad"
-            value={d.use_case_broad} onChange={set('use_case_broad')} error={err('use_case_broad')} />
+            value={d.use_case_broad} locked={lockedOf('use_case_broad')} onChange={set('use_case_broad')} error={err('use_case_broad')} />
         )}
         {USE_CASE_BROAD.filter((c) => showsUseCaseSubset(d, c)).map((c) => {
           const { field, list } = USE_CASE_SUBSETS[c];
           return (
-            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]}
+            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]} locked={lockedOf(field)}
               onChange={set(field)} error={err(field)} />
           );
         })}
@@ -234,16 +272,17 @@ export function ReviewForm(props: {
         <h3 className="section-title">Sector or mission</h3>
         <SelectField label="Is this resource sector generic?" required options="generic_yn"
           value={d.mission_sector_generic} onChange={(v) => set('mission_sector_generic')(v as YesNo | null)}
-          error={err('mission_sector_generic')} />
+          error={err('mission_sector_generic')} readOnly={held.has('mission_sector_generic')}
+          hint={gateHint('mission_sector_generic')} />
         {showsMissionBroad(d) && (
           <MultiSelectField label="Select applicable sectors" required options="sector_broad_type"
-            value={d.mission_sector_broad_type} onChange={set('mission_sector_broad_type')}
+            value={d.mission_sector_broad_type} locked={lockedOf('mission_sector_broad_type')} onChange={set('mission_sector_broad_type')}
             error={err('mission_sector_broad_type')} />
         )}
         {MISSION_SECTOR_BROAD.filter((s) => showsMissionSubset(d, s)).map((s) => {
           const { field, list } = MISSION_SECTOR_SUBSETS[s];
           return (
-            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]}
+            <MultiSelectField key={field} label={SUBSET_LABELS[field]} required options={list} value={d[field]} locked={lockedOf(field)}
               onChange={set(field)} error={err(field)} />
           );
         })}
@@ -252,31 +291,33 @@ export function ReviewForm(props: {
       <section className="form-section">
         <h3 className="section-title">Hazards and disaster risk management</h3>
         <SelectField label="Relevance to hazard types" required options="topic_relevance" value={d.hzrd_rlvnce}
-          onChange={(v) => set('hzrd_rlvnce')(v as Relevance | null)} error={err('hzrd_rlvnce')} />
+          onChange={(v) => set('hzrd_rlvnce')(v as Relevance | null)} error={err('hzrd_rlvnce')}
+          readOnly={held.has('hzrd_rlvnce')} hint={gateHint('hzrd_rlvnce')} />
         {showsHazardTypes(d) && (
-          <MultiSelectField label="Select applicable hazard type(s)" required options="hzrd_type" value={d.hzrd_type}
+          <MultiSelectField label="Select applicable hazard type(s)" required options="hzrd_type" value={d.hzrd_type} locked={lockedOf('hzrd_type')}
             onChange={set('hzrd_type')} error={err('hzrd_type')}
             hint={drp ? "Prefilled with the event's hazard; add any others the resource applies to." : undefined} />
         )}
         <SelectField label="Relevance to disaster risk management phases" required options="topic_relevance"
-          value={d.drm_rlvnce} onChange={(v) => set('drm_rlvnce')(v as Relevance | null)} error={err('drm_rlvnce')} />
+          value={d.drm_rlvnce} onChange={(v) => set('drm_rlvnce')(v as Relevance | null)} error={err('drm_rlvnce')}
+          readOnly={held.has('drm_rlvnce')} hint={gateHint('drm_rlvnce')} />
         {showsDrmPhase(d) && (
-          <MultiSelectField label="Select applicable DRM phases" required options="drm_phase" value={d.drm_phase}
+          <MultiSelectField label="Select applicable DRM phases" required options="drm_phase" value={d.drm_phase} locked={lockedOf('drm_phase')}
             onChange={set('drm_phase')} error={err('drm_phase')} />
         )}
       </section>
 
       <section className="form-section">
         <h3 className="section-title">SDGs, IM phases, analytics and capabilities</h3>
-        <MultiSelectField label="Sustainable Development Goals" options="sdgs" value={d.sdg} onChange={set('sdg')}
+        <MultiSelectField label="Sustainable Development Goals" options="sdgs" value={d.sdg} locked={lockedOf('sdg')} onChange={set('sdg')}
           hint="Leave empty if none applies." />
         <MultiSelectField label="Information Management phase" required options="info_mgmnt_phase"
-          value={d.info_mgmnt_phase} onChange={set('info_mgmnt_phase')} error={err('info_mgmnt_phase')} />
+          value={d.info_mgmnt_phase} locked={lockedOf('info_mgmnt_phase')} onChange={set('info_mgmnt_phase')} error={err('info_mgmnt_phase')} />
         <MultiSelectField label="Spatial analytics workflows" options="sptl_analytics_broad_type"
-          value={d.sptl_analytics_broad_type} onChange={set('sptl_analytics_broad_type')}
+          value={d.sptl_analytics_broad_type} locked={lockedOf('sptl_analytics_broad_type')} onChange={set('sptl_analytics_broad_type')}
           hint="Leave empty if it is not about spatial analysis." />
         <MultiSelectField label="This resource utilises or displays the following ArcGIS capabilities" required
-          options="arcgis_capabilities" value={d.capabilities} onChange={set('capabilities')}
+          options="arcgis_capabilities" value={d.capabilities} locked={lockedOf('capabilities')} onChange={set('capabilities')}
           error={err('capabilities')} />
       </section>
 
@@ -306,7 +347,7 @@ export function ReviewForm(props: {
         })}
       </section>
 
-      <section className="form-section learn">
+      {!edit && <section className="form-section learn">
         <label className="learn-toggle">
           <input type="checkbox" checked={learn.enabled} onChange={(e) => onLearn({ enabled: e.target.checked })} />
           <span>
@@ -333,13 +374,13 @@ export function ReviewForm(props: {
               error={err('learn_explanation')} />
           </>
         )}
-      </section>
+      </section>}
 
       {showErrors && issues.length > 0 && (
         <div className="alert alert--error" role="alert">
           <span aria-hidden="true">⚠</span>
           <div>
-            <strong>Fix these before submitting:</strong>
+            <strong>Fix these before {edit ? 'saving' : 'submitting'}:</strong>
             <ul className="issue-list">
               {issues.map((i) => <li key={`${i.field}:${i.message}`}>{i.message}</li>)}
             </ul>
@@ -350,7 +391,7 @@ export function ReviewForm(props: {
       <div className="actions">
         <button type="button" className="btn btn--primary btn--lg" onClick={onSubmit}
           disabled={submitting || (showErrors && issues.length > 0)}>
-          {submitting ? 'Submitting…' : 'Submit to catalog →'}
+          {edit ? (submitting ? 'Saving…' : 'Save changes to catalog →') : (submitting ? 'Submitting…' : 'Submit to catalog →')}
         </button>
       </div>
     </div>
