@@ -17,6 +17,8 @@ When code or issues name a concept, use the term as defined here.
   this app create features in. Requires a geometry; not anonymously queryable.
 - **Results view** — the `…_results` feature layer view. Query only, readable by contributors through
   group sharing. This app reads it for the **duplicate check**.
+- **Edit view** — the `…_edit` feature layer view. Query and Update only (no Create, no Delete). This
+  app reads and updates one existing resource through it when a contributor **edits** it.
 - **Catalog view** — a Query-only feature layer view. The **public read surface** consumed by the
   Experience Builder app and the "Ask Sal" chat shell. Anonymously queryable; not used by this app.
 
@@ -67,7 +69,10 @@ When code or issues name a concept, use the term as defined here.
   copy.
 - **Related resource** — an existing catalog record that may describe the same resource as a new
   submission (same or similar link, same section of the same website, similar name). Shown as a
-  warning after the scan; the contributor confirms before submitting.
+  warning after the scan; the contributor confirms before submitting, or edits the related resource.
+- **Edit** (of an existing resource) — a contributor changes a resource already in the catalog. Its
+  **locked tags** (keywords and multi-select values already on it) can't be removed, only added to;
+  single answers and Hub settings can change. Saved live (ADR-0011).
 - **Correction** (feedback) — how a submitter who ticked "Learn from my changes" changed the AI draft,
   with their explanation, stored in the **Feedback table** (`G4G_AIFeedback`). Later scans of similar
   resources use a few corrections as guidance (ADR-0007).

@@ -20,7 +20,10 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
     geometry required, no anonymous Query (`ARCGIS_LAYER_URL`, which defaults to it).
   - **Duplicate-check source:** the `_results` view `/0` (item `a96a4cd770fd4fd2bd16a9ea9c418b8e`),
     Query only, read with the submitter's token (`ARCGIS_RESULTS_URL`, which defaults to it).
-  - Submitters must **sign in**. `_form`, `_results`, the survey, `DRP_Events` and `G4G_AIFeedback` are
+  - **Edit target:** the `_edit` view `/0` (item `53cf1fea2a134195ab24e2c94f08bf2c`), Query and Update
+    only, no Create or Delete (`ARCGIS_EDIT_URL`, which defaults to it; ADR-0011,
+    `scripts/edit-view/`).
+  - Submitters must **sign in**. `_form`, `_results`, `_edit`, the survey, `DRP_Events` and `G4G_AIFeedback` are
     private and shared with the "GIS for Good Resource Assistant - Submission Access" group (ADR-0008).
   - The public catalog view (the read surface for ExB and the "Ask Sal" chat shell) is outside this app.
 - Text field lengths come from the XLSForm (`bind::esri:fieldLength`). The app checks them before
@@ -37,6 +40,12 @@ ADR-0006. (`G4G v5.xlsx` is the unpublished draft v6 was derived from.)
 - After a scan, the app lists **related catalog records** (same or similar link, same section of the
   same website, similar name) and asks the contributor to confirm before submitting. It is a warning,
   not a block.
+- **Edit an existing resource** (ADR-0011): each related record (and each duplicate in a bulk row) has a
+  "View / edit this resource" button. It opens the record in the review form; the AI doesn't run. Tags
+  (keywords and every multi-select) are **add-only**: existing values are locked. Single answers (name,
+  date, description, type, priority...) are editable, and Hub settings can be set or cleared. Changes are
+  live on save, re-merged with the live record; if someone else changed the same field meanwhile, nothing
+  is saved until the contributor checks it. The thumbnail is kept; nothing is written to `G4G_AIFeedback`.
 - **Learn from my changes** (opt-in, ADR-0007): a submitter can tick a box at the bottom of the review
   form and explain what the AI got wrong. The correction is saved to the private `G4G_AIFeedback` table
   (`scripts/feedback-table/`), and later scans of similar resources (same website, then same ArcGIS item
@@ -117,7 +126,8 @@ v6 `_form` view), and
 `ARCGIS_RESULTS_URL` (the layer the duplicate check reads with the submitter's token; defaults to the v6
 `_results` view, shared with the submission group. If a submitter can't read it, the check is skipped),
 and `ARCGIS_FEEDBACK_URL` (the "Learn from my changes" table `/0`;
-defaults to the `G4G_AIFeedback` table). Set a URL only to use a different view or table. These
+defaults to the `G4G_AIFeedback` table), and `ARCGIS_EDIT_URL` (the update-only `_edit` view `/0` used
+to edit existing resources; defaults to it). Set a URL only to use a different view or table. These
 values are non-secret and are served to the browser by `/_config.js` with `Cache-Control: no-store`.
 
 Backend values declared by `gcapps.json`, entered in the GC Apps Dashboard:
@@ -179,7 +189,8 @@ the ArcGIS sharing REST API (`shared/arcgisItem.ts`):
 ## Setup reminders
 
 - Register the deployed app URL as the **OAuth redirect URI** on the OAuth app item.
-- Share the v6 `_form` view (**Create only**), the `_results` view (**Query only**), the survey form item,
+- Share the v6 `_form` view (**Create only**), the `_results` view (**Query only**), the `_edit` view
+  (**Query and Update only**), the survey form item,
   `DRP_Events` (Create, Query, Update) and `G4G_AIFeedback` (Create, Query) with the
   "GIS for Good Resource Assistant - Submission Access" group, and not with Everyone. Keep the source
   layer private. Add submitters to that group (ADR-0008).

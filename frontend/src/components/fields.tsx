@@ -93,7 +93,7 @@ export function SelectField(props: {
           <option key={c.code} value={c.code} title={plainText(c.definition)}>{plainText(c.label)}</option>
         ))}
       </select>
-      <Help hint={selected?.definition ? plainText(selected.definition) : hint} error={error} />
+      <Help hint={selected?.definition && !(readOnly && hint) ? plainText(selected.definition) : hint} error={error} />
     </label>
   );
 }
@@ -209,38 +209,102 @@ export function Combobox(props: {
   );
 }
 
-/** Chip multi-select. Each chip's definition is available as a tooltip. */
+/** Small padlock marking a value that can't be removed. */
+function LockIcon() {
+  return (
+    <svg className="chip-lock" viewBox="0 0 16 16" width="11" height="11" role="img" aria-label="locked">
+      <path fill="currentColor" d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z" />
+    </svg>
+  );
+}
+
+/**
+ * Chip multi-select. Each chip's definition is available as a tooltip. `locked` codes (already on a
+ * catalog record being edited, ADR-0011) show as selected and can't be removed; a locked code that
+ * is no longer in the choice list still shows, as its stored code, and is kept.
+ */
 export function MultiSelectField(props: {
   label: string; value: string[] | null; options: Options; onChange: (v: string[] | null) => void;
   required?: boolean; hint?: string; error?: string; locked?: readonly string[];
 }) {
   const { label, value, onChange, required, hint, error, locked } = props;
   const choices = resolve(props.options);
-  const selected = new Set(value ?? []);
+  const selected = new Set([...(value ?? []), ...(locked ?? [])]);
+  const known = new Set(choices.map((c) => c.code));
+  const legacy = [...selected].filter((c) => !known.has(c) && locked?.includes(c));
   const toggle = (code: string) => {
     if (locked?.includes(code)) return;
     const next = new Set(selected);
     if (next.has(code)) next.delete(code);
     else next.add(code);
     // Keep the choice-list order so the stored encoding is stable.
-    const ordered = choices.map((c) => c.code).filter((c) => next.has(c));
+    const ordered = [...choices.map((c) => c.code).filter((c) => next.has(c)), ...legacy];
     onChange(ordered.length ? ordered : null);
   };
+  const lockTitle = 'Already on this resource. You can add tags but not remove them.';
   return (
     <div className="field chips-group" role="group" aria-label={label}>
       <Label label={label} required={required} />
       <div className="chips">
         {choices.map((c) => {
           const on = selected.has(c.code);
+          const isLocked = on && !!locked?.includes(c.code);
           return (
-            <label key={c.code} className={on ? 'chip chip--on' : 'chip'} title={plainText(c.definition)}>
-              <input type="checkbox" checked={on} onChange={() => toggle(c.code)} />
+            <label key={c.code} className={['chip', on ? 'chip--on' : '', isLocked ? 'chip--locked' : ''].join(' ').trim()}
+              title={isLocked ? `${lockTitle} ${plainText(c.definition)}`.trim() : plainText(c.definition)}>
+              <input type="checkbox" checked={on} disabled={isLocked} onChange={() => toggle(c.code)} />
               <span className="dot" aria-hidden="true" />
               {plainText(c.label)}
+              {isLocked ? <LockIcon /> : null}
             </label>
           );
         })}
+        {legacy.map((code) => (
+          <label key={code} className="chip chip--on chip--locked" title={`${lockTitle} This value is no longer in the list.`}>
+            <input type="checkbox" checked disabled />
+            <span className="dot" aria-hidden="true" />
+            {code}
+            <LockIcon />
+          </label>
+        ))}
       </div>
+      <Help hint={hint} error={error} />
+    </div>
+  );
+}
+
+/**
+ * Keywords while editing (ADR-0011): the record's keywords as locked chips, and a text box for
+ * new ones (comma-separated). `value` is the full comma-separated keyword string.
+ */
+export function KeywordsAddField(props: {
+  label: string; value: string | null; locked: readonly string[]; onChange: (v: string | null) => void;
+  hint?: string; error?: string; required?: boolean;
+}) {
+  const { label, value, locked, onChange, hint, error, required } = props;
+  const lower = new Set(locked.map((k) => k.toLowerCase()));
+  const added = (value ?? '').split(',').map((k) => k.trim()).filter((k) => k && !lower.has(k.toLowerCase()));
+  const [text, setText] = useState(added.join(', '));
+  const set = (t: string) => {
+    setText(t);
+    const extra = t.split(',').map((k) => k.trim()).filter(Boolean);
+    const all = [...locked, ...extra.filter((k) => !lower.has(k.toLowerCase()))];
+    onChange(all.length ? all.join(', ') : null);
+  };
+  return (
+    <div className="field">
+      <Label label={label} required={required} />
+      {locked.length > 0 && (
+        <div className="chips chips--keywords" aria-label="Existing keywords">
+          {locked.map((k) => (
+            <span key={k} className="chip chip--on chip--locked" title="Already on this resource. You can add keywords but not remove them.">
+              {k}<LockIcon />
+            </span>
+          ))}
+        </div>
+      )}
+      <input className="input" type="text" value={text} placeholder="Add keywords, separated by commas"
+        aria-label={`Add ${label.toLowerCase()}`} aria-invalid={!!error} onChange={(e) => set(e.target.value)} />
       <Help hint={hint} error={error} />
     </div>
   );

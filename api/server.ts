@@ -59,6 +59,7 @@ function sendBrowserConfiguration(response: ServerResponse): void {
     eventsUrl: process.env.ARCGIS_EVENTS_URL || '',
     resultsUrl: process.env.ARCGIS_RESULTS_URL || '',
     feedbackUrl: process.env.ARCGIS_FEEDBACK_URL || '',
+    editUrl: process.env.ARCGIS_EDIT_URL || '',
   })};`);
 }
 
